@@ -6,11 +6,12 @@ Output: three archives in release/; no modification of application binaries.
 
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 import shutil
 import subprocess
 import tarfile
+
+from checksums import sha256
 
 SOURCE_ROOT = Path("source-materials")
 RELEASE = Path("release")
@@ -22,19 +23,14 @@ def add_zstd_archive(destination: Path, entries: list[tuple[Path, str]]) -> None
     zstd = shutil.which("zstd")
     if zstd is None:
         raise RuntimeError("zstd is required to bundle corresponding sources")
-    process = subprocess.Popen(
+    with subprocess.Popen(
         [zstd, "-T2", "-1", "-q", "-o", str(destination)],
         stdin=subprocess.PIPE,
-    )
-    try:
-        assert process.stdin is not None
+    ) as process:
         with tarfile.open(fileobj=process.stdin, mode="w|") as archive:
             for path, name in entries:
-                archive.add(path, arcname=name, recursive=True)
-    finally:
-        assert process.stdin is not None
-        process.stdin.close()
-    if process.wait() != 0:
+                archive.add(path, arcname=name)
+    if process.returncode:
         raise RuntimeError(f"zstd failed to create {destination}")
     check_size(destination)
 
@@ -42,17 +38,6 @@ def add_zstd_archive(destination: Path, entries: list[tuple[Path, str]]) -> None
 def check_size(path: Path) -> None:
     if not path.is_file() or not 0 < path.stat().st_size < MAX_ASSET_SIZE:
         raise RuntimeError(f"Invalid or oversized GitHub release asset: {path}")
-
-
-def same_file(left: Path, right: Path) -> bool:
-    if left.stat().st_size != right.stat().st_size:
-        return False
-
-    def digest(path: Path) -> bytes:
-        with path.open("rb") as f:
-            return hashlib.file_digest(f, "sha256").digest()
-
-    return digest(left) == digest(right)
 
 
 def main() -> None:
@@ -87,7 +72,7 @@ def main() -> None:
                 ("qt-everywhere-src-", "pyside-setup-everywhere-src-")
             ):
                 existing = qt.setdefault(source.name, source)
-                if existing != source and not same_file(existing, source):
+                if existing != source and sha256(existing) != sha256(source):
                     raise RuntimeError(f"Conflicting Qt source archive: {source.name}")
             elif platform == "Linux" and source.name == "ubuntu" and source.is_dir():
                 ubuntu.extend(

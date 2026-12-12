@@ -36,25 +36,14 @@ if sys.platform == "win32":
         raise RuntimeError("PORTAUDIO_DLL must name the vcpkg PortAudio runtime DLL")
     binaries.append((portaudio_path, "."))
 
-launcher_path = os.path.join(SPECPATH, "launcher.py")
-hooks_path = os.path.join(SPECPATH, "hooks")
-
-root_path = os.path.abspath(os.path.join(SPECPATH, ".."))
-
 a = Analysis(
-    [launcher_path],
-    pathex=[root_path],
+    [str(root / "packaging/launcher.py")],
+    pathex=[str(root)],
     binaries=binaries,
     datas=datas,
-    hookspath=[hooks_path],
-    excludes=[
-        "pytest",
-        "black",
-        "ruff",
-        "mypy",
-        "basedpyright",
-        "tkinter",
-    ],
+    # Both streaming models use 48 kHz mono. DPDFNet imports these packages
+    # only for file processing or conversion between sample rates.
+    excludes=["librosa", "soundfile", "tkinter"],
     noarchive=False,
 )
 
@@ -64,9 +53,9 @@ if sys.platform == "linux":
     if any("_native_audio." in name or "libportaudio" in name for name, _, _ in a.binaries):
         raise RuntimeError("Linux bundle unexpectedly contains Windows audio dependencies")
     sys.path.insert(0, str(root / "packaging"))
-    from stage_notices import append_native_notices
+    from stage_notices import collect_native_notices
     system_libraries = [source for _, source, _ in a.binaries if source.startswith(("/lib/", "/usr/lib/"))]
-    append_native_notices(system_libraries, notices)
+    collect_native_notices(system_libraries, notices)
     known_data = {item[0] for item in a.datas}
     for path in notices.rglob("*"):
         if path.is_file():
@@ -74,25 +63,16 @@ if sys.platform == "linux":
             if target not in known_data:
                 a.datas.append((target, str(path), "DATA"))
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name="dpdfnet-mic-bridge",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,
-    console=sys.platform != "win32",
-)
-
-executables = [exe]
-if sys.platform == "win32":
-    executables.append(EXE(
+executables = [
+    EXE(
         pyz, a.scripts, [], exclude_binaries=True,
-        name="dpdfnet-mic-bridge-cli", console=True, strip=False, upx=False,
-    ))
+        name=name, console=console, strip=False, upx=False,
+    )
+    for name, console in (
+        [("dpdfnet-mic-bridge", False), ("dpdfnet-mic-bridge-cli", True)]
+        if sys.platform == "win32" else [("dpdfnet-mic-bridge", True)]
+    )
+]
 
 coll = COLLECT(
     *executables,

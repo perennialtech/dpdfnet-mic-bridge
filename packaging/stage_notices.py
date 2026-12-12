@@ -18,24 +18,15 @@ ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "build/notices"
 
 
-def append_native_notices(paths, destination: Path) -> None:
-    if sys.platform != "linux":
-        return
+def collect_native_notices(paths, destination: Path) -> None:
     inventory_path = destination / "native-libraries.json"
-    paths = set(map(str, paths)) | (
-        set(json.loads(inventory_path.read_text()))
-        if inventory_path.exists()
-        else set()
-    )
+    clients = json.loads((ROOT / "build/pulse/provenance.json").read_text())
+    paths = set(paths).union(clients)
     inventory_path.write_text(json.dumps(sorted(paths), indent=2) + "\n")
     if not shutil.which("dpkg-query"):
         return  # Non-Debian local builds are not the supported release baseline.
     version_path = destination / "native-package-versions.txt"
-    packages = (
-        {line.split()[0] for line in version_path.read_text().splitlines()}
-        if version_path.exists()
-        else set()
-    )
+    packages = set()
     for path in sorted(paths):
         candidates = [path, str(Path(path).resolve())]
         if path.startswith("/lib/"):
@@ -178,9 +169,6 @@ def main():
             / "installed/x64-windows/share/portaudio/copyright"
         )
         shutil.copy2(native_license, DEST / "LICENSE-PortAudio.txt")
-    if sys.platform == "linux":
-        native = json.loads((ROOT / "build/pulse/provenance.json").read_text())
-        append_native_notices(native, DEST)
     (DEST / "python-packages.json").write_text(
         json.dumps(inventory, indent=2) + "\n", encoding="utf-8"
     )
