@@ -1,0 +1,298 @@
+{
+  "repo_id": "perennialtech/dpdfnet-mic-bridge-evals",
+  "repo_type": "dataset",
+  "visibility": "private",
+  "revision": "24bf535c6a189828e53b5a5be8768d526c8160bf",
+  "path_in_repo": "runs/linux-portaudio-removal",
+  "count": 101,
+  "date_utc": "2026-12-12",
+  "system": "Arch Linux, Intel Core i5-12600K, PipeWire-Pulse 1.6.12",
+  "model": "dpdfnet-native 0.1.0, dpdfnet8_48khz_hr, 48 kHz mono",
+  "inputs": {
+    "noisy.wav": 20261212,
+    "heldout.wav": 886
+  },
+  "variants": {
+    "linux-check": {
+      "git": "0c3e8dba83f624b8bd674b1469ac72b4abbd9950",
+      "build": "folder"
+    },
+    "appimage": {
+      "git": "0c3e8dba83f624b8bd674b1469ac72b4abbd9950",
+      "build": "AppImage",
+      "sha256": "49ea2e48823da2241b216522e705a17958825182ed39d84f906412ac024b5aca"
+    },
+    "hop": {
+      "git": "0c3e8dba83f624b8bd674b1469ac72b4abbd9950",
+      "build": "source",
+      "change": "Only the parec latency request changed from 40 to 10 ms."
+    },
+    "buffered": {
+      "git": "69790756544f2f7bfd314a3b8d6dd8b37753692c",
+      "build": "source"
+    },
+    "final": {
+      "git": "69790756544f2f7bfd314a3b8d6dd8b37753692c",
+      "build": "AppImage",
+      "sha256": "17232cda16bd2b25b654e7aff4629ace0ecfd38dfeb681f6f68d710cda56e55c"
+    }
+  },
+  "run_columns": [
+    "capture_request_ms",
+    "playback_request_ms",
+    "frames",
+    "reference_correlation",
+    "internal_zero_runs_at_least_64_frames",
+    "passed"
+  ],
+  "runs": {
+    "appimage": [
+      40,
+      40,
+      672000,
+      0.9414637406804364,
+      [
+        256
+      ],
+      false
+    ],
+    "appimage-2": [
+      40,
+      40,
+      672000,
+      0.6829658967634256,
+      [
+        256
+      ],
+      false
+    ],
+    "appimage-3": [
+      40,
+      40,
+      672000,
+      0.9993140192442637,
+      [
+        256
+      ],
+      true
+    ],
+    "appimage-4": [
+      40,
+      40,
+      672000,
+      0.9993140192431276,
+      [
+        256
+      ],
+      true
+    ],
+    "buffered-1": [
+      10,
+      60,
+      672000,
+      0.9993362799677282,
+      [],
+      true
+    ],
+    "buffered-2": [
+      10,
+      60,
+      672000,
+      0.9993388991418437,
+      [],
+      true
+    ],
+    "buffered-3": [
+      10,
+      60,
+      672000,
+      0.9993388991418437,
+      [],
+      true
+    ],
+    "buffered-4": [
+      10,
+      60,
+      672000,
+      0.9993388991418437,
+      [],
+      true
+    ],
+    "final-1": [
+      10,
+      60,
+      768000,
+      0.9995141201676477,
+      [],
+      true
+    ],
+    "final-2": [
+      10,
+      60,
+      672000,
+      0.9993266148366827,
+      [],
+      true
+    ],
+    "final-3": [
+      10,
+      60,
+      672000,
+      0.9993362799677282,
+      [],
+      true
+    ],
+    "final-4": [
+      10,
+      60,
+      672000,
+      0.9993266148366827,
+      [],
+      true
+    ],
+    "hop-1": [
+      10,
+      40,
+      672000,
+      0.9993362799677282,
+      [],
+      true
+    ],
+    "hop-2": [
+      10,
+      40,
+      672000,
+      0.9995336677977481,
+      [],
+      true
+    ],
+    "hop-3": [
+      10,
+      40,
+      672000,
+      0.8341855648459426,
+      [
+        256
+      ],
+      false
+    ],
+    "linux-check": [
+      40,
+      40,
+      768000,
+      0.9995658619492485,
+      [
+        256,
+        256
+      ],
+      true
+    ]
+  },
+  "file_columns": [
+    "size_bytes",
+    "sha256"
+  ],
+  "files": {
+    "linux-check/bridge.wav": [1536044, "52a094c2545fd672c3e116a914311d4229a7d982ef68f72437c802380b85a284"],
+    "linux-check/input.wav": [1536044, "98cbada46038a990e915e281616646915de5a13401f386cb9f63d000b73308c7"],
+    "linux-check/metrics.json": [431, "20d5e1d9c5750108699a8bc717850ba24e88086eeba13b8ce261bc3aa495d2c9"],
+    "linux-check/mic.f32": [3340800, "d1c17171440575c3fbb5c64fd4ac33f1413781248b8e717e5c60b1a0b7e26416"],
+    "linux-check/output.f32": [3333120, "aeeb73713f8cf214f6d65ffde6217af9a87597b6fa97c444b79337de90faf6e0"],
+    "linux-check/reference.wav": [1536044, "17ac73d3db86668f4035ac32137437e1c3c649973eb531dbd852ffc3866adfd4"],
+    "appimage/bridge.wav": [1344044, "38eed7bfe5d214f384262094039cf0e5c460f224fc92665b88dfc2c709a104f5"],
+    "appimage/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "appimage/metrics.json": [417, "eacc7603cc3399a8708a67cbce3cf2b07afced523e9d58757286e7da9400ed53"],
+    "appimage/mic.f32": [2933760, "50f0e22a8a249dad7a1e865dce508b9ed4cd672c5da88d14f085bc89c96ecb74"],
+    "appimage/output.f32": [2926080, "6a788e05794cfdfd0b38923762112bb5a12be3b6d483598a73f0d055155cf13c"],
+    "appimage/reference.wav": [1344044, "8f8c5462df0c056473095e3acb6cc9b22a159711e46efb0f83570e82cf78a75a"],
+    "appimage-2/bridge.wav": [1344044, "f944d507d781662c62912e4acbb02d5a9c4824361fa1663fbe73dbe52351ccc0"],
+    "appimage-2/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "appimage-2/metrics.json": [420, "35c749ae06465e738eb747cfd28fe51f85a5a7318e922c75db00d262f4c7a9c0"],
+    "appimage-2/mic.f32": [2933760, "50f0e22a8a249dad7a1e865dce508b9ed4cd672c5da88d14f085bc89c96ecb74"],
+    "appimage-2/output.f32": [2926080, "24dea3dcfac5fc33bed892de156300eb1aa29ecd7eb57a938f83c00edf049f71"],
+    "appimage-2/reference.wav": [1344044, "8f8c5462df0c056473095e3acb6cc9b22a159711e46efb0f83570e82cf78a75a"],
+    "appimage-3/bridge.wav": [1344044, "a8b1d2fd9aa67b89aa443918e6b1e4fd46b1c2d1f1ec3a88cecb277fc7e74cce"],
+    "appimage-3/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "appimage-3/metrics.json": [417, "269f33a50fbacab256f1555d074f4d268f2c96c8e4ae0bfe1c5dc69efb376199"],
+    "appimage-3/mic.f32": [2933760, "50f0e22a8a249dad7a1e865dce508b9ed4cd672c5da88d14f085bc89c96ecb74"],
+    "appimage-3/output.f32": [2926080, "b076ac08a993f5a0034f7b10322755be2cb5986ae39f839eac0a25d9d232af74"],
+    "appimage-3/reference.wav": [1344044, "8f8c5462df0c056473095e3acb6cc9b22a159711e46efb0f83570e82cf78a75a"],
+    "appimage-4/bridge.wav": [1344044, "a8b1d2fd9aa67b89aa443918e6b1e4fd46b1c2d1f1ec3a88cecb277fc7e74cce"],
+    "appimage-4/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "appimage-4/metrics.json": [417, "f81a2bf521d0379f13e7fe9464a80c8864632ef45d3614c50905e9db9a91a99f"],
+    "appimage-4/mic.f32": [2933760, "50f0e22a8a249dad7a1e865dce508b9ed4cd672c5da88d14f085bc89c96ecb74"],
+    "appimage-4/output.f32": [2926080, "c29ac937182eccf2e0ff2dc38e3e279a28581a5e1696579ec923313d9ce64cb4"],
+    "appimage-4/reference.wav": [1344044, "8f8c5462df0c056473095e3acb6cc9b22a159711e46efb0f83570e82cf78a75a"],
+    "hop-1/bridge.wav": [1344044, "8c81da7ed29d5f0ede5eddbdfdff538b0bdb8a973c26fc06cab123b2b0f6ffc7"],
+    "hop-1/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "hop-1/metrics.json": [418, "a43c202b45d7ee34684e62808bf3346b960e28ba8218f05d5fbf088bfe4a33ad"],
+    "hop-1/mic.f32": [2933760, "c5c2d12faec2340fad59c186c4a52814741a56d81480fc71cd7aca6e874edfe3"],
+    "hop-1/output.f32": [2926080, "84f0ce4a4b1fb0e27bd51f47e713cab50f7abceb96f7ca3423b0025cc6906ca5"],
+    "hop-1/reference.wav": [1344044, "ffb4e02d98668c83769a7e53361a6be9d3a9fa0e594a810620a3cd8df46c3b61"],
+    "hop-2/bridge.wav": [1344044, "e306c7f5b3e7769f3638c6d4622d25d405b6f81b08246cfc1f837c4569c92bbd"],
+    "hop-2/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "hop-2/metrics.json": [417, "8730b42142eb82a348b9178c8a9c5c0d3dd27a3a62da14ffcd69608dbc8bb90d"],
+    "hop-2/mic.f32": [2933760, "c5c2d12faec2340fad59c186c4a52814741a56d81480fc71cd7aca6e874edfe3"],
+    "hop-2/output.f32": [2926080, "7b43adc202ab11769fcc074c58cf53509ec7b1df0e9a17dea14e2738a3ea9974"],
+    "hop-2/reference.wav": [1344044, "ffb4e02d98668c83769a7e53361a6be9d3a9fa0e594a810620a3cd8df46c3b61"],
+    "hop-3/bridge.wav": [1344044, "61e68d7ec6ae316cb68c5c79ac282dd2c34c936eb54be0e38a7d14ccb701e764"],
+    "hop-3/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "hop-3/metrics.json": [414, "0d9c4ec632ddebdc7aca9082568b00ec473fb7344bb223102420de0b8cc47820"],
+    "hop-3/mic.f32": [2933760, "75dc73f29d3fe843e02b3d5d32f0913d0bb77efea19ba07c30e26d7927d4d1c3"],
+    "hop-3/output.f32": [2926080, "124a3af2b761536312dfc446bdd9f4067bb956ed13600f581d827e60b6c5544c"],
+    "hop-3/reference.wav": [1344044, "6bcd3e6a8d46defb8f7daf434bae67e4c9ed63824deeb6d82aadfeca3da6f8eb"],
+    "noisy.wav": [1536044, "cd4540d6b767faf93ae80c62fea36ed869d24ec9833c113ef85417f3a655511a"],
+    "clean.wav": [1536044, "6661181bc0391ed6601f9b2d7eb4e3fc1663a98bbf53abe7d1af3e9078ae266f"],
+    "heldout.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "heldout-clean.wav": [1344044, "b752c41b576c7a5a6b983779cb2f5693405900147cd9e3233de4dfd10aaf9689"],
+    "README.md": [1307, "20320aedda82bfa50fead731bc96b724a10b9f8b57ff05d8b8e2f1e72a988aee"],
+    "buffered-1/bridge.wav": [1344044, "8c81da7ed29d5f0ede5eddbdfdff538b0bdb8a973c26fc06cab123b2b0f6ffc7"],
+    "buffered-1/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "buffered-1/metrics.json": [418, "d1c05b3ec0b92009b95176230d53c2213847cb4654491845c9c984399d4fee75"],
+    "buffered-1/mic.f32": [2933760, "c5c2d12faec2340fad59c186c4a52814741a56d81480fc71cd7aca6e874edfe3"],
+    "buffered-1/output.f32": [2926080, "67d3ac2c7bfe333b5bae1d867b2e3f5bea0df57d8c3bceeedafd263f72415a3e"],
+    "buffered-1/reference.wav": [1344044, "ffb4e02d98668c83769a7e53361a6be9d3a9fa0e594a810620a3cd8df46c3b61"],
+    "buffered-2/bridge.wav": [1344044, "e306c7f5b3e7769f3638c6d4622d25d405b6f81b08246cfc1f837c4569c92bbd"],
+    "buffered-2/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "buffered-2/metrics.json": [417, "be0055af0daba9fc22a080deab10451fe8dbed91fe32ed3193723843acb5b81c"],
+    "buffered-2/mic.f32": [2933760, "75dc73f29d3fe843e02b3d5d32f0913d0bb77efea19ba07c30e26d7927d4d1c3"],
+    "buffered-2/output.f32": [2926080, "9b8f790a89dfa1d4eed24c4bc3be24948be6c90388b9306b3be00ce69cd4777f"],
+    "buffered-2/reference.wav": [1344044, "6bcd3e6a8d46defb8f7daf434bae67e4c9ed63824deeb6d82aadfeca3da6f8eb"],
+    "buffered-3/bridge.wav": [1344044, "e306c7f5b3e7769f3638c6d4622d25d405b6f81b08246cfc1f837c4569c92bbd"],
+    "buffered-3/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "buffered-3/metrics.json": [417, "be0055af0daba9fc22a080deab10451fe8dbed91fe32ed3193723843acb5b81c"],
+    "buffered-3/mic.f32": [2933760, "75dc73f29d3fe843e02b3d5d32f0913d0bb77efea19ba07c30e26d7927d4d1c3"],
+    "buffered-3/output.f32": [2926080, "9b8f790a89dfa1d4eed24c4bc3be24948be6c90388b9306b3be00ce69cd4777f"],
+    "buffered-3/reference.wav": [1344044, "6bcd3e6a8d46defb8f7daf434bae67e4c9ed63824deeb6d82aadfeca3da6f8eb"],
+    "buffered-4/bridge.wav": [1344044, "e306c7f5b3e7769f3638c6d4622d25d405b6f81b08246cfc1f837c4569c92bbd"],
+    "buffered-4/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "buffered-4/metrics.json": [417, "be0055af0daba9fc22a080deab10451fe8dbed91fe32ed3193723843acb5b81c"],
+    "buffered-4/mic.f32": [2933760, "75dc73f29d3fe843e02b3d5d32f0913d0bb77efea19ba07c30e26d7927d4d1c3"],
+    "buffered-4/output.f32": [2926080, "8ee732d8514e4b103f8911d0c742ae321cc9a04dc3730eaad5ad8c4ecbeb97dd"],
+    "buffered-4/reference.wav": [1344044, "6bcd3e6a8d46defb8f7daf434bae67e4c9ed63824deeb6d82aadfeca3da6f8eb"],
+    "final-1/bridge.wav": [1536044, "678a72e710030ccb282ac754927be060233bdae7aa06274da81b9b099b6f2b77"],
+    "final-1/input.wav": [1536044, "cd4540d6b767faf93ae80c62fea36ed869d24ec9833c113ef85417f3a655511a"],
+    "final-1/metrics.json": [415, "23f5785158622adc935878d7d52acf1fb45629bdbbd57cb94e5cab6a303c8d6d"],
+    "final-1/mic.f32": [3317760, "1aa0e72bb4adb3e96e6efe3504993d997df9e1c5534481cbb6deb3fdd8775595"],
+    "final-1/output.f32": [3317760, "c8cfdf64c8c400418d14b934e7b4b0b3551271debb747330537cfaeb370331c1"],
+    "final-1/reference.wav": [1536044, "696d675de928193d04648ca2f09a9d6d335708b7582920dfaef83bc317efc446"],
+    "final-2/bridge.wav": [1344044, "8c81da7ed29d5f0ede5eddbdfdff538b0bdb8a973c26fc06cab123b2b0f6ffc7"],
+    "final-2/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "final-2/metrics.json": [417, "84ad7dc3eafa926d08c13a1d98ef079cab5a787e72cda9e05dbcd4f7f377300b"],
+    "final-2/mic.f32": [2933760, "75dc73f29d3fe843e02b3d5d32f0913d0bb77efea19ba07c30e26d7927d4d1c3"],
+    "final-2/output.f32": [2926080, "ccfa09375071bd9925cae69d23696e2b4fe0af372db97f5aa1e393f7ae890213"],
+    "final-2/reference.wav": [1344044, "6bcd3e6a8d46defb8f7daf434bae67e4c9ed63824deeb6d82aadfeca3da6f8eb"],
+    "final-3/bridge.wav": [1344044, "8c81da7ed29d5f0ede5eddbdfdff538b0bdb8a973c26fc06cab123b2b0f6ffc7"],
+    "final-3/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "final-3/metrics.json": [418, "d1c05b3ec0b92009b95176230d53c2213847cb4654491845c9c984399d4fee75"],
+    "final-3/mic.f32": [2933760, "c5c2d12faec2340fad59c186c4a52814741a56d81480fc71cd7aca6e874edfe3"],
+    "final-3/output.f32": [2926080, "67d3ac2c7bfe333b5bae1d867b2e3f5bea0df57d8c3bceeedafd263f72415a3e"],
+    "final-3/reference.wav": [1344044, "ffb4e02d98668c83769a7e53361a6be9d3a9fa0e594a810620a3cd8df46c3b61"],
+    "final-4/bridge.wav": [1344044, "8c81da7ed29d5f0ede5eddbdfdff538b0bdb8a973c26fc06cab123b2b0f6ffc7"],
+    "final-4/input.wav": [1344044, "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"],
+    "final-4/metrics.json": [417, "d77b63a91ab3ff03032746fd15534a54ea4d1855a35ed0f0ab5ddbbaad171b98"],
+    "final-4/mic.f32": [2933760, "75dc73f29d3fe843e02b3d5d32f0913d0bb77efea19ba07c30e26d7927d4d1c3"],
+    "final-4/output.f32": [2926080, "67d3ac2c7bfe333b5bae1d867b2e3f5bea0df57d8c3bceeedafd263f72415a3e"],
+    "final-4/reference.wav": [1344044, "6bcd3e6a8d46defb8f7daf434bae67e4c9ed63824deeb6d82aadfeca3da6f8eb"]
+  }
+}
