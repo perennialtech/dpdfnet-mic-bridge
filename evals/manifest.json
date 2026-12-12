@@ -1,0 +1,366 @@
+{
+  "repo_id": "perennialtech/dpdfnet-mic-bridge-evals",
+  "repo_type": "dataset",
+  "visibility": "private",
+  "revision": "5bed16da2818a1705e757838fe16dfe530c98097",
+  "path_in_repo": "runs/pr18-ac0231e",
+  "count": 47,
+  "capture_script": "e6a8f17796488cba1c6888b78f4d586b493de567",
+  "runtime": "dpdfnet-native 0.1.0 / dpdfnet8_48khz_hr",
+  "date_utc": "2026-12-12",
+  "sample_rate": 48000,
+  "fixtures": {
+    "main": {
+      "mix": "noisy.wav",
+      "speech": "clean.wav",
+      "seed": 20261212
+    },
+    "heldout": {
+      "mix": "heldout.wav",
+      "speech": "heldout-clean.wav",
+      "seed": 886
+    }
+  },
+  "runs": {
+    "windows": {
+      "git_sha": "ac0231e61acdc78214b276c22ba6078c41340d01",
+      "fixture": "main",
+      "system": "Windows 11 24H2",
+      "artifact": "installer",
+      "sha256": "762eed57c53be1b557cb0cf9ba64f0c6fa6e523230aca63545dec16d8556a885",
+      "frames": 768000,
+      "input_correlation": 0.9996803775843224,
+      "reference_correlation": 0.44197384091591674,
+      "passthrough_correlation": 0.3552446738016172,
+      "gain_db": 0.002236489420219024,
+      "relative_error_db": 0.4779640964941836,
+      "input_si_sdr_db": 3.7621982798538878,
+      "output_si_sdr_db": -6.731962954844151
+    },
+    "windows-source": {
+      "git_sha": "fb054a09b6130e9e7dce40c2d86a44e542f8a4d3",
+      "fixture": "main",
+      "system": "Windows 11 24H2",
+      "artifact": "source",
+      "frames": 768000,
+      "input_correlation": 0.999689988954845,
+      "reference_correlation": 0.9999999992219651,
+      "passthrough_correlation": 0.8371579130903387,
+      "gain_db": -1.0354388563041608e-06,
+      "relative_error_db": -88.07969957403924,
+      "input_si_sdr_db": 3.7619162787544957,
+      "output_si_sdr_db": 13.958256802442559
+    },
+    "windows-source-heldout": {
+      "git_sha": "fb054a09b6130e9e7dce40c2d86a44e542f8a4d3",
+      "fixture": "heldout",
+      "system": "Windows 11 24H2",
+      "artifact": "source",
+      "frames": 672000,
+      "input_correlation": 0.9996957935231333,
+      "reference_correlation": 0.9999999996771289,
+      "passthrough_correlation": 0.6866680650544021,
+      "gain_db": -5.177193972935941e-07,
+      "relative_error_db": -91.899407684923,
+      "input_si_sdr_db": -0.6931888095017007,
+      "output_si_sdr_db": 15.223528760463076
+    },
+    "fixed": {
+      "git_sha": "fb054a09b6130e9e7dce40c2d86a44e542f8a4d3",
+      "fixture": "main",
+      "system": "Windows 11 24H2",
+      "artifact": "installer",
+      "sha256": "bd2cd46f4568a85b61edf486593fdd6e0c302d626f7c3a368f00aadb0b8f582a",
+      "frames": 768000,
+      "input_correlation": 0.9996932991307955,
+      "reference_correlation": 0.9999999992230734,
+      "passthrough_correlation": 0.8371658206080707,
+      "gain_db": -7.76579119084255e-07,
+      "relative_error_db": -88.08590087497254,
+      "input_si_sdr_db": 3.761819185654367,
+      "output_si_sdr_db": 13.945179751168617
+    },
+    "fixed-heldout": {
+      "git_sha": "fb054a09b6130e9e7dce40c2d86a44e542f8a4d3",
+      "fixture": "heldout",
+      "system": "Windows 11 24H2",
+      "artifact": "installer",
+      "sha256": "bd2cd46f4568a85b61edf486593fdd6e0c302d626f7c3a368f00aadb0b8f582a",
+      "frames": 672000,
+      "input_correlation": 0.9996964360012409,
+      "reference_correlation": 0.9999999996770276,
+      "passthrough_correlation": 0.6865629424397066,
+      "gain_db": 0.0,
+      "relative_error_db": -91.89804072650382,
+      "input_si_sdr_db": -0.6931991457802711,
+      "output_si_sdr_db": 15.236688352749708
+    },
+    "linux": {
+      "git_sha": "ac0231e61acdc78214b276c22ba6078c41340d01",
+      "fixture": "main",
+      "system": "Arch Linux",
+      "artifact": "extracted AppImage",
+      "sha256": "c6cadf86c534dd295d2f8d06dc68edb145c547c21965c4e287fae0dea78b67f1",
+      "frames": 768000,
+      "input_correlation": 1.0,
+      "reference_correlation": 0.9995654208312821,
+      "passthrough_correlation": 0.8367352829639018,
+      "gain_db": 0.008511244332524887,
+      "relative_error_db": -30.59996039322108,
+      "input_si_sdr_db": 3.752826094981643,
+      "output_si_sdr_db": 13.93185019937755
+    },
+    "linux-heldout": {
+      "git_sha": "ac0231e61acdc78214b276c22ba6078c41340d01",
+      "fixture": "heldout",
+      "system": "Arch Linux",
+      "artifact": "extracted AppImage",
+      "sha256": "c6cadf86c534dd295d2f8d06dc68edb145c547c21965c4e287fae0dea78b67f1",
+      "frames": 672000,
+      "input_correlation": 1.0,
+      "reference_correlation": 0.9993140192586787,
+      "passthrough_correlation": 0.6864209305894826,
+      "gain_db": -0.0021071111837627095,
+      "relative_error_db": -28.62744815534134,
+      "input_si_sdr_db": -0.6980830215367267,
+      "output_si_sdr_db": 15.229938768709538
+    }
+  },
+  "files": [
+    {
+      "path": "runs/pr18-ac0231e/linux/bridge.wav",
+      "size": 1536044,
+      "sha256": "355ab70f5b307eebc32e581157f841639b8337b77f99e2bbe3b20ffa0be285f1"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux/input.wav",
+      "size": 1536044,
+      "sha256": "cd4540d6b767faf93ae80c62fea36ed869d24ec9833c113ef85417f3a655511a"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux/metrics.json",
+      "size": 332,
+      "sha256": "03a103649a5b92a26377299cd38edb2e7190787d657bbdb66bcef13d86a52c27"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux/mic.f32",
+      "size": 3317760,
+      "sha256": "9f833e30f9c719fb9a3063a9d000781a413e328a195033cfd115f785751a9f9b"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux/output.f32",
+      "size": 3317760,
+      "sha256": "9a7e74c07de54922eecf9c5720d55cf718234d3c9ecd61413616a092cb2fe150"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux/reference.wav",
+      "size": 1536044,
+      "sha256": "25ef64601e8ff1ca9aa1c985429237ac12d078d7068dc073bef2ad01615d4496"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux-heldout/bridge.wav",
+      "size": 1344044,
+      "sha256": "5c38b3a9cece3dd807eddc7e1bb8606aa217842ab8284f543ec8803aacfc86dc"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux-heldout/input.wav",
+      "size": 1344044,
+      "sha256": "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux-heldout/metrics.json",
+      "size": 334,
+      "sha256": "02aa92ee7bd16c8cae895e2bf91f43aefbd55278c0b2ec31a1146bc48b680aab"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux-heldout/mic.f32",
+      "size": 2933760,
+      "sha256": "50f0e22a8a249dad7a1e865dce508b9ed4cd672c5da88d14f085bc89c96ecb74"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux-heldout/output.f32",
+      "size": 2926080,
+      "sha256": "d2d18979fb7166b5e5f98d46c9a76b572265bf3bda8fc11a4bff41c03e2494c1"
+    },
+    {
+      "path": "runs/pr18-ac0231e/linux-heldout/reference.wav",
+      "size": 1344044,
+      "sha256": "8f8c5462df0c056473095e3acb6cc9b22a159711e46efb0f83570e82cf78a75a"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows/bridge.wav",
+      "size": 1536044,
+      "sha256": "8cd8b7735c40a2fa5126b9d0ef0c16ca98dc8fa219461ef8f58b0fc18871fbf1"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows/input.wav",
+      "size": 1536044,
+      "sha256": "5c75b2fe1638b06ba3be72433129faf89f49f2d64d30bec0166a7794f505d6e2"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows/metrics.json",
+      "size": 360,
+      "sha256": "d5b622c649c2227b1a53ecc9beae205f4cbd13b6605ae7c09c3de9a17ea4d6ce"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows/mic.f32",
+      "size": 3302400,
+      "sha256": "5bf6ac4ec1163a121859ebc300ffdaaf7e55cba88309e9f1b4a34e086308e63e"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows/output.f32",
+      "size": 3298560,
+      "sha256": "5efc5777e5c272c899333e01c7ada465196040c4eaaf65312efa6e0641f959ba"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows/reference.wav",
+      "size": 1536044,
+      "sha256": "50d9df6211387344e91c64ed98cb26be3926755af819ec157a7f01e0929e624f"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source/bridge.wav",
+      "size": 1536044,
+      "sha256": "0ad3c0836ace68ae1ec40383292d4d6c1ecbb184f2683e566c88362ff7212267"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source/input.wav",
+      "size": 1536044,
+      "sha256": "c3e2f193fecd893abf33e391458b9d1e79f36b69912ec6eba5e626fe61d1d3f4"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source/metrics.json",
+      "size": 361,
+      "sha256": "b559be108672496b9dc846ed818adf00873d5cb4235fe98e69fec27aac493c8c"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source/mic.f32",
+      "size": 3304320,
+      "sha256": "9363d18749484c6cd0d0ff62d5448f1b0927ec57f03034d39c7d013318edfdd0"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source/output.f32",
+      "size": 3300480,
+      "sha256": "304162e85f49d48baac843712e72999ab098be3e369425ea5b345d276f545c70"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source/reference.wav",
+      "size": 1536044,
+      "sha256": "179c11524ccca7af5485c5b8f8183d5edde7520342bbf7408654ca01054be0c2"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source-heldout/bridge.wav",
+      "size": 1344044,
+      "sha256": "d53450b2baced0e8dfdba64e7110e028479df2388094affb9d6e71b82ffab883"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source-heldout/input.wav",
+      "size": 1344044,
+      "sha256": "59eb23f2c0fb6de08d32734cc5467f92aaaee36ea40c6dcb2e4d9459d7b2170f"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source-heldout/metrics.json",
+      "size": 359,
+      "sha256": "dd273a041ab873389e4f3cfd3cd9bb125416258bdd103c3e1276bb5d7d1f768c"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source-heldout/mic.f32",
+      "size": 2918400,
+      "sha256": "64cbfd5086451f5b7736d87a5bed9590aaa2d6d0b90c8946204ea30de95ca8a0"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source-heldout/output.f32",
+      "size": 2914560,
+      "sha256": "3c012b31624f4913f810b99eb822f9bed7dd71828004c3c9c705ce375bffadce"
+    },
+    {
+      "path": "runs/pr18-ac0231e/windows-source-heldout/reference.wav",
+      "size": 1344044,
+      "sha256": "60b032a2a51be4807293d645177e71a5ce71da6882d8d5b367824e816f64c38b"
+    },
+    {
+      "path": "runs/pr18-ac0231e/clean.wav",
+      "size": 1536044,
+      "sha256": "6661181bc0391ed6601f9b2d7eb4e3fc1663a98bbf53abe7d1af3e9078ae266f"
+    },
+    {
+      "path": "runs/pr18-ac0231e/noisy.wav",
+      "size": 1536044,
+      "sha256": "cd4540d6b767faf93ae80c62fea36ed869d24ec9833c113ef85417f3a655511a"
+    },
+    {
+      "path": "runs/pr18-ac0231e/heldout.wav",
+      "size": 1344044,
+      "sha256": "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7"
+    },
+    {
+      "path": "runs/pr18-ac0231e/heldout-clean.wav",
+      "size": 1344044,
+      "sha256": "b752c41b576c7a5a6b983779cb2f5693405900147cd9e3233de4dfd10aaf9689"
+    },
+    {
+      "path": "runs/pr18-ac0231e/README.md",
+      "size": 998,
+      "sha256": "f4f6244eda4dcb04d7eccd35d06456346a75f025881fedfebcbde0fb03e0110d"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed/bridge.wav",
+      "size": 1536044,
+      "sha256": "e7b414e925331acf92ad1a43c560e51840f560f251651e3601f37e2a53991d9b"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed/input.wav",
+      "size": 1536044,
+      "sha256": "67266163c95bd7ff72d079d08379f590b08e7aa16de08a0fa01714934d5d0a11"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed/metrics.json",
+      "size": 360,
+      "sha256": "a432f97cd394094aa70bc2a9e325b24c1e3b8e26adcc4f82d4f7162d69d5ae47"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed/mic.f32",
+      "size": 3302400,
+      "sha256": "0b123bea8166f561ad04a5255704a716737e11d3faa8ae487ca9d0e4988d8dad"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed/output.f32",
+      "size": 3298560,
+      "sha256": "a11a3cd1d44987222fca0f32d7ccb628c9d2fb9bc302d4d482829dddd07156aa"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed/reference.wav",
+      "size": 1536044,
+      "sha256": "2f32b30eec0427d3853a01effcc430fa146a55e0e16cb156e5e895e05c14a629"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed-heldout/bridge.wav",
+      "size": 1344044,
+      "sha256": "1980bfb02d3da55a7d8e6927b558f901ea57a73d1f84465555f342e73dd8d091"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed-heldout/input.wav",
+      "size": 1344044,
+      "sha256": "910cbcbb0eb1610a3a0dc97099243b8ad3e2f059be9b402ccb7041de00e8b236"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed-heldout/metrics.json",
+      "size": 342,
+      "sha256": "28f689a3fc4b5ef613384ff2e61d6d99b184d6d71e8055f2f6e8a6d9d63bb13d"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed-heldout/mic.f32",
+      "size": 2918400,
+      "sha256": "8bf28c3ced29bdb703bd9f5a3170b883338e6dd19a8db45ee308b2287cb22ef3"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed-heldout/output.f32",
+      "size": 2916480,
+      "sha256": "30247d1df802ac64484157d9bbfd0cf30c834abc31473c6a8f8d165f49d9db3d"
+    },
+    {
+      "path": "runs/pr18-ac0231e/fixed-heldout/reference.wav",
+      "size": 1344044,
+      "sha256": "1c536aecbb2553d1a93630ba0f984146695cb0078cf57aff6eb72409d6b80851"
+    }
+  ]
+}
