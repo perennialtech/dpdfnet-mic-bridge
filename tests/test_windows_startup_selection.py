@@ -38,10 +38,10 @@ def devices(*more):
     return AudioInventory([MIC, SPEAKERS, MME, *more], [WASAPI, "Windows MME"])
 
 
-def route(snapshot, mic=1, output=None, source=None):
+def route(snapshot, mic=1, output=None, source=None, realtime="off"):
     args = SimpleNamespace(
         model="dpdfnet8_48khz_hr",
-        realtime="off",
+        realtime=realtime,
         input=mic,
         output=output,
         source=source,
@@ -294,7 +294,10 @@ def test_key_survives_id_changes_but_not_ambiguous_devices(monkeypatch):
         route(devices(other, PLAYBACK, CAPTURE), mic=None, source=MIC.key)
 
 
-def test_probe_order_and_channel_fallback(monkeypatch):
+@pytest.mark.parametrize(
+    "mode, pro_audio", [("off", False), ("auto", True), ("strict", True)]
+)
+def test_probe_order_and_channel_fallback(monkeypatch, mode, pro_audio):
     import dpdfnet_mic_bridge
 
     attempts = []
@@ -313,7 +316,7 @@ def test_probe_order_and_channel_fallback(monkeypatch):
         raising=False,
     )
     mic = device(9, "Mic", inputs=2)
-    result = route(devices(mic, A_IN, A_OUT), mic=9, output=5)
+    result = route(devices(mic, A_IN, A_OUT), mic=9, output=5, realtime=mode)
     assert result.engine is opened
     assert (result.block_size, result.input_channels, result.output_channels) == (
         1440,
@@ -321,7 +324,7 @@ def test_probe_order_and_channel_fallback(monkeypatch):
         1,
     )
     assert attempts == [
-        (9, 5, i, o, 48000, b, "high", False)
+        (9, 5, i, o, 48000, b, "high", pro_audio)
         for b in (960, 1440)
         for i in (1, 2)
         for o in (2, 1)

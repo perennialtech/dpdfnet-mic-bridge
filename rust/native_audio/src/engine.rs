@@ -14,7 +14,6 @@ use pyo3::types::PyDict;
 
 use crate::device::{build_stream_parameters, StreamDirection};
 use crate::errors::runtime_error;
-use crate::platform_realtime;
 use crate::portaudio_ffi as ffi;
 use crate::ring::SpscSampleRing;
 use crate::runtime::PortAudioRuntime;
@@ -43,7 +42,6 @@ struct Callback {
     input_channels: usize,
     output_channels: usize,
     mono: Box<[f32]>,
-    request_realtime: bool,
 }
 
 struct Stream {
@@ -90,9 +88,28 @@ impl AudioEngine {
             "low" => true,
             _ => return Err(runtime_error("Expected low or high latency.")),
         };
-        let input = build_stream_parameters(input_id, input_channels, StreamDirection::Input, low)?;
-        let output =
+        let mut input =
+            build_stream_parameters(input_id, input_channels, StreamDirection::Input, low)?;
+        let mut output =
             build_stream_parameters(output_id, output_channels, StreamDirection::Output, low)?;
+
+        // WASAPI registers its callback thread with MMCSS before invoking us.
+        // Request the same profile for both directions of the duplex stream.
+        // PortAudio copies the settings during Pa_OpenStream.
+        let mut wasapi;
+        if realtime {
+            wasapi = ffi::PaWasapiStreamInfo {
+                size: size_of::<ffi::PaWasapiStreamInfo>() as c_ulong,
+                host_api_type: ffi::PA_WASAPI,
+                version: 1,
+                flags: ffi::PA_WIN_WASAPI_THREAD_PRIORITY,
+                thread_priority: ffi::THREAD_PRIORITY_PRO_AUDIO,
+                ..Default::default()
+            };
+            let info = ptr::from_mut(&mut wasapi).cast();
+            input.host_api_specific_stream_info = info;
+            output.host_api_specific_stream_info = info;
+        }
 
         let format = unsafe { ffi::Pa_IsFormatSupported(&input, &output, rate as f64) };
         if format != ffi::PA_NO_ERROR {
@@ -107,18 +124,11 @@ impl AudioEngine {
             state: AtomicU8::new(OPEN),
             stats: EngineStats::default(),
         });
-        if realtime {
-            shared
-                .stats
-                .realtime
-                .store(platform_realtime::THREAD_RT_PENDING, Ordering::Relaxed);
-        }
         let mut callback = Box::new(Callback {
             shared: shared.clone(),
             input_channels: input_channels as usize,
             output_channels: output_channels as usize,
             mono: vec![0.0; block].into_boxed_slice(),
-            request_realtime: realtime,
         });
         let mut raw = ptr::null_mut();
         let error = unsafe {
@@ -329,13 +339,6 @@ unsafe extern "C" fn audio_callback(
     if shared.state.load(Ordering::Acquire) != STARTED {
         output.fill(0.0);
         return ffi::PA_COMPLETE;
-    }
-    if std::mem::take(&mut data.request_realtime) {
-        let result = platform_realtime::configure_current_audio_thread();
-        stats
-            .realtime_error
-            .store(result.error_code, Ordering::Relaxed);
-        stats.realtime.store(result.status, Ordering::Release);
     }
     stats.observe_flags(flags);
 

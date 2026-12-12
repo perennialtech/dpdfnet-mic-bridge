@@ -1,10 +1,10 @@
 //! The callback only increments atomics. Python reads them off the audio thread.
-use std::sync::atomic::{AtomicI32, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::{platform_realtime, portaudio_ffi as ffi};
+use crate::portaudio_ffi as ffi;
 
 #[derive(Default)]
 pub(crate) struct Loss {
@@ -37,8 +37,6 @@ pub(crate) struct EngineStats {
     flags: [AtomicU64; FLAGS.len()],
     pub oversized_callbacks: AtomicU64,
     pub null_callbacks: AtomicU64,
-    pub realtime: AtomicU8,
-    pub realtime_error: AtomicI32,
 }
 
 impl EngineStats {
@@ -80,14 +78,6 @@ impl EngineStats {
         out.set_item(
             "null_callback_count",
             self.null_callbacks.load(Ordering::Relaxed),
-        )?;
-        out.set_item(
-            "callback_realtime_status",
-            platform_realtime::thread_realtime_status_name(self.realtime.load(Ordering::Acquire)),
-        )?;
-        out.set_item(
-            "callback_realtime_error_code",
-            self.realtime_error.load(Ordering::Relaxed),
         )?;
         Ok(out.unbind())
     }

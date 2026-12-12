@@ -96,7 +96,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--realtime",
         choices=REALTIME_MODE_CHOICES,
         default="off",
-        help="try realtime scheduling with auto, require it with strict (default: off)",
+        help=(
+            "auto and strict request Pro Audio for WASAPI. Strict also requires "
+            "process and enhancement worker tuning to succeed (default: off)"
+            if windows
+            else "try realtime scheduling with auto, require it with strict (default: off)"
+        ),
     )
     run.add_argument(
         "--verbose", action="store_true", help="enable verbose DPDFNet model logging"

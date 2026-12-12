@@ -14,15 +14,11 @@ from ..realtime_env.runtime import process_tuning
 from ..realtime_env.types import RuntimeTuningRequest
 
 
-def _check_callback(stats: dict, mode: str):
+def _check_callback(stats: dict):
     if stats["null_callback_count"]:
         raise RuntimeError("Native audio callback received a null buffer.")
     if stats["oversized_callback_count"]:
         raise RuntimeError("Native audio callback received an oversized buffer.")
-    if mode == "strict" and stats["callback_realtime_status"] == "failed":
-        raise RuntimeError(
-            f"Native callback realtime setup failed (error {stats['callback_realtime_error_code']})."
-        )
 
 
 def run_bridge(
@@ -113,7 +109,7 @@ def run_bridge(
                         break
                     active = engine.is_active()
                     stats = engine.stats()
-                    _check_callback(stats, args.realtime)
+                    _check_callback(stats)
                     if not active:
                         raise RuntimeError(
                             "The audio stream stopped unexpectedly. Check devices and retry."
@@ -138,12 +134,8 @@ def run_bridge(
             ) from worker.failure
 
         stats = engine.stats()
-        _check_callback(stats, args.realtime)
-        callback = stats.pop("callback_realtime_status")
-        error = stats.pop("callback_realtime_error_code")
+        _check_callback(stats)
         warnings = [f"{name}={count}" for name, count in stats.items() if count]
-        if callback in ("failed", "pending"):
-            warnings.append(f"native_callback_realtime={callback} error_code={error}")
         warnings.extend(worker.warning_lines())
         warnings.extend(tuning.warnings)
         if warnings:

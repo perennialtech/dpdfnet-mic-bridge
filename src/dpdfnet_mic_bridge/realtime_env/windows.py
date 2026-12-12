@@ -15,7 +15,6 @@ from .types import (
 )
 
 HIGH_PRIORITY_CLASS = 0x00000080
-AVRT_PRIORITY_HIGH = 2
 
 SERVICE_COMMANDS = (
     ("MMCSS", ("sc", "config", "MMCSS", "start=", "auto")),

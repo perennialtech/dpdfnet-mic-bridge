@@ -25,6 +25,27 @@ pub(crate) struct PaStreamParameters {
     pub(crate) host_api_specific_stream_info: *mut c_void,
 }
 
+// PaWasapiStreamInfo v1 from pa_win_wasapi.h. PortAudio validates the
+// full struct size even when only threadPriority is requested.
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct PaWasapiStreamInfo {
+    pub size: c_ulong,
+    pub host_api_type: PaHostApiTypeId,
+    pub version: c_ulong,
+    pub flags: c_ulong,
+    pub channel_mask: c_ulong,
+    pub host_processor_output: *mut c_void,
+    pub host_processor_input: *mut c_void,
+    pub thread_priority: c_int,
+    pub stream_category: c_int,
+    pub stream_option: c_int,
+}
+
+pub(crate) const PA_WASAPI: PaHostApiTypeId = 13;
+pub(crate) const PA_WIN_WASAPI_THREAD_PRIORITY: c_ulong = 1 << 4;
+pub(crate) const THREAD_PRIORITY_PRO_AUDIO: c_int = 6;
+
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct PaDeviceInfo {
