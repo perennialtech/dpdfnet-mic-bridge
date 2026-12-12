@@ -4,10 +4,17 @@ $directory = Join-Path $env:RUNNER_TEMP "Bridge install test with spaces"
 $programs = [Environment]::GetFolderPath('Programs')
 $shortcut = Join-Path $programs 'dpdfnet-mic-bridge.lnk'
 $legacy = Join-Path $programs 'DPDFNet Mic Bridge.lnk'
+$runtime = Join-Path $directory '_internal'
+$personal = Join-Path $directory 'keep.txt'
 foreach ($iteration in 1..2) {
     if ($iteration -eq 2) {
         Move-Item $shortcut $legacy
         Rename-Item $metadata[0].FullName 'dpdfnet_mic_bridge-0.0.0.dist-info'
+        # Simulate a retired dependency, a stale native library and an older wheel.
+        New-Item -ItemType Directory -Path "$runtime\retired\lib", "$runtime\dpdfnet_native-0.0.0.dist-info" | Out-Null
+        Set-Content "$runtime\retired\lib\old.dll" 'obsolete'
+        Set-Content "$runtime\obsolete.pyd" 'obsolete'
+        Set-Content "$runtime\dpdfnet_native-0.0.0.dist-info\METADATA" 'obsolete'
     }
     $taskChoices = Join-Path $env:RUNNER_TEMP "bridge-tasks-$iteration.ini"
     Remove-Item $taskChoices -ErrorAction SilentlyContinue
@@ -21,7 +28,16 @@ foreach ($iteration in 1..2) {
         throw "Installer did not record tasks for run $iteration"
     }
     if (-not (Test-Path $shortcut) -or (Test-Path $legacy)) { throw "Start menu shortcut migration failed" }
-    $metadata = @(Get-ChildItem "$directory\_internal" -Directory -Filter 'dpdfnet_mic_bridge-*.dist-info')
+    $files = Get-ChildItem $runtime -Recurse -Force
+    if ($iteration -eq 1) {
+        $clean = $files
+        Set-Content $personal 'Keep across upgrades'
+    } else {
+        if ((Get-Content $personal) -ne 'Keep across upgrades') { throw 'Setup changed a file outside the runtime' }
+        if (Compare-Object $clean $files -Property FullName, Length) { throw 'Upgraded runtime differs from a clean install' }
+        Remove-Item $personal
+    }
+    $metadata = @(Get-ChildItem $runtime -Directory -Filter 'dpdfnet_mic_bridge-*.dist-info')
     if ($metadata.Count -ne 1 -or $metadata[0].Name -eq 'dpdfnet_mic_bridge-0.0.0.dist-info') {
         throw "Expected only the installed version's package metadata"
     }
