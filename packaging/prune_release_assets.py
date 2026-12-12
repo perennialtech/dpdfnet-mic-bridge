@@ -5,21 +5,14 @@ Must be run with GH_TOKEN in a trusted GitHub Actions workflow.
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import time
 import subprocess
 import sys
 
-EXPECTED = {
-    "dpdfnet-mic-bridge-0.2.0-linux-x86_64.AppImage",
-    "dpdfnet-mic-bridge-0.2.0-windows-x64-setup.exe",
-    "qt-corresponding-sources.tar.zst",
-    "ubuntu-corresponding-sources.tar.zst",
-    "third-party-notices-and-rust-sources.tar.gz",
-    "SHA256SUMS",
-}
+from checksums import sha256
 
 
 def gh(*args: str) -> str:
@@ -41,11 +34,17 @@ def main(tag: str, repo: str) -> None:
     if not tag.startswith("v"):
         raise RuntimeError(f"Refusing non-version tag {tag}")
     version = tag[1:]
-    expected = {name.replace("0.2.0", version) for name in EXPECTED}
+    expected = {
+        f"dpdfnet-mic-bridge-{version}-linux-x86_64.AppImage",
+        f"dpdfnet-mic-bridge-{version}-windows-x64-setup.exe",
+        "qt-corresponding-sources.tar.zst",
+        "ubuntu-corresponding-sources.tar.zst",
+        "third-party-notices-and-rust-sources.tar.gz",
+        "SHA256SUMS",
+    }
     release_files = Path("release")
-    uploaded = assets(
-        repo, gh("api", f"repos/{repo}/releases/tags/{tag}", "--jq", ".id").strip()
-    )
+    release_id = gh("api", f"repos/{repo}/releases/tags/{tag}", "--jq", ".id").strip()
+    uploaded = assets(repo, release_id)
     names = [item["name"] for item in uploaded]
     if any(names.count(name) != 1 for name in expected):
         raise RuntimeError(
@@ -67,11 +66,7 @@ def main(tag: str, repo: str) -> None:
                 )
             digest = item.get("digest")
             if digest and digest.startswith("sha256:"):
-                import hashlib
-
-                with file.open("rb") as stream:
-                    actual = hashlib.file_digest(stream, "sha256").hexdigest()
-                if digest != f"sha256:{actual}":
+                if digest != f"sha256:{sha256(file)}":
                     raise RuntimeError(f"Remote asset digest does not match: {file}")
 
     extra = [item for item in uploaded if item["name"] not in expected]
@@ -102,12 +97,8 @@ def main(tag: str, repo: str) -> None:
             time.sleep(2 ** (attempt + 2))
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        pending = [pool.submit(remove, item) for item in extra]
-        for future in as_completed(pending):
-            future.result()
-    final = assets(
-        repo, gh("api", f"repos/{repo}/releases/tags/{tag}", "--jq", ".id").strip()
-    )
+        list(pool.map(remove, extra))
+    final = assets(repo, release_id)
     final_names = {item["name"] for item in final}
     if len(final) != len(expected) or final_names != expected:
         raise RuntimeError(

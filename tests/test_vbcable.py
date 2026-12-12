@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
-import importlib.util
 import io
 import json
 import sys
@@ -15,12 +14,7 @@ import pytest
 from dpdfnet_mic_bridge import vbcable
 
 
-def staging_module():
-    path = Path(__file__).resolve().parents[1] / "packaging/stage_vbcable.py"
-    spec = importlib.util.spec_from_file_location("stage_vbcable", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+import stage_vbcable as stage
 
 
 def make_archive(extra_name=None):
@@ -35,7 +29,6 @@ def make_archive(extra_name=None):
 
 
 def test_archive_staging_requires_integrity_and_safe_members(tmp_path):
-    stage = staging_module()
     archive = make_archive()
     config = {
         "sha256": hashlib.sha256(archive).hexdigest(),

@@ -9,7 +9,8 @@ from pathlib import Path, PurePosixPath
 import shutil
 import re
 import tarfile
-from urllib.request import urlopen
+
+from checksums import fetch_pinned
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,22 +53,7 @@ def main():
     manifest = ROOT / "packaging/qt-sources.json"
     for spec in json.loads(manifest.read_text()):
         target = sources / spec["url"].rsplit("/", 1)[1]
-        if not target.exists():
-            temporary = target.with_suffix(target.suffix + ".download")
-            try:
-                print(f"Downloading {target.name}", flush=True)
-                with (
-                    urlopen(spec["url"], timeout=120) as response,
-                    temporary.open("wb") as output,
-                ):
-                    shutil.copyfileobj(response, output)
-                temporary.replace(target)
-            finally:
-                temporary.unlink(missing_ok=True)
-        with target.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != spec["sha256"]:
-            raise RuntimeError(f"Source checksum mismatch: {target}")
+        fetch_pinned(target, spec)
         count = 0
         # Never extract executable code or archive-controlled links. Only copy
         # bounded regular notice files underneath our owned output directory.

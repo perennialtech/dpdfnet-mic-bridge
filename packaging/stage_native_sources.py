@@ -12,6 +12,8 @@ import sys
 from urllib.parse import unquote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from checksums import sha256
+
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = "https://api.launchpad.net/1.0/ubuntu/+archive/primary"
 
@@ -78,9 +80,7 @@ def parse_descriptor(text: str, source: str, version: str) -> dict:
 
 
 def verify_file(path: Path, expected: dict) -> None:
-    with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    if path.stat().st_size != expected["size"] or digest != expected["sha256"]:
+    if path.stat().st_size != expected["size"] or sha256(path) != expected["sha256"]:
         raise RuntimeError(f"Archived source checksum mismatch: {path.name}")
 
 
@@ -140,95 +140,88 @@ def published_source_descriptor(source: str, version: str):
     if len(data) > 5_000_000:
         raise RuntimeError("Archived source descriptor is oversized")
     expected = parse_descriptor(data.decode("utf-8"), source, version)
-    return publication, files, descriptor, data, expected
+    return files, descriptor, data, expected
 
 
-def verify_cached_sources(packages: set[tuple[str, str]], destination: Path) -> None:
-    """Check cached sources against fresh Ubuntu-published descriptors."""
+def stage_sources(packages, destination: Path, *, verify_only: bool):
+    """Authenticate every package against one fresh Ubuntu descriptor."""
     accounted_for = set()
     for source, version in sorted(packages):
-        _, _, descriptor, data, checksums = published_source_descriptor(source, version)
-        descriptor_path = destination / descriptor
-        if not descriptor_path.is_file():
+        # apt handles current versions. Launchpad retains superseded uploads.
+        fallback = (
+            not verify_only
+            and subprocess.run(
+                ["apt-get", "source", "--download-only", f"{source}={version}"],
+                cwd=destination,
+            ).returncode
+            != 0
+        )
+        files, descriptor, data, checksums = published_source_descriptor(
+            source, version
+        )
+        path = destination / descriptor
+        if fallback:
+            path.write_bytes(data)
+        elif not path.is_file():
             raise RuntimeError(f"Missing cached source descriptor: {descriptor}")
-        if descriptor_path.read_bytes() != data:
+        elif path.read_bytes() != data:
             raise RuntimeError(
                 f"Cached source descriptor differs from Ubuntu: {descriptor}"
             )
         accounted_for.add(descriptor)
+
         for name, integrity in checksums.items():
-            path = destination / name
-            if not path.is_file():
-                raise RuntimeError(f"Missing cached source file: {path.name}")
-            verify_file(path, integrity)
+            target = destination / name
+            if fallback and not target.exists():
+                if name not in files:
+                    raise RuntimeError(
+                        f"Archive does not provide descriptor file: {name}"
+                    )
+                temporary = target.with_name(name + ".download")
+                try:
+                    with (
+                        request(files[name]) as response,
+                        temporary.open("wb") as output,
+                    ):
+                        shutil.copyfileobj(response, output)
+                    verify_file(temporary, integrity)
+                    temporary.replace(target)
+                finally:
+                    temporary.unlink(missing_ok=True)
+            elif target.is_file():
+                verify_file(target, integrity)
+            else:
+                raise RuntimeError(f"Missing cached source file: {name}")
             accounted_for.add(name)
+
         record = re.sub(r"[^A-Za-z0-9._-]", "_", f"{source}-{version}") + "-source.json"
-        provenance_path = destination / record
-        if provenance_path.exists():
-            provenance = json.loads(provenance_path.read_text())
-            if (
-                provenance.get("source") != source
-                or provenance.get("version") != version
-                or provenance.get("descriptor_sha256")
-                != hashlib.sha256(data).hexdigest()
-                or provenance.get("files") != checksums
-            ):
+        provenance = {
+            "source": source,
+            "version": version,
+            "descriptor_sha256": hashlib.sha256(data).hexdigest(),
+            "files": checksums,
+        }
+        path = destination / record
+        if fallback:
+            path.write_text(json.dumps(provenance, indent=2) + "\n")
+        elif path.exists():
+            cached = json.loads(path.read_text())
+            if any(cached.get(key) != value for key, value in provenance.items()):
                 raise RuntimeError(f"Cached source provenance mismatch: {record}")
+        if path.exists():
             accounted_for.add(record)
+        print(f"Verified sources for {source}={version}", flush=True)
+
     extras = {path.name for path in destination.iterdir()} - accounted_for
     if extras:
         raise RuntimeError(f"Unexpected cached source files: {sorted(extras)}")
 
 
-def download_launchpad_sources(source: str, version: str, destination: Path) -> None:
-    _, files, descriptor, data, expected = published_source_descriptor(source, version)
-    destination.mkdir(parents=True, exist_ok=True)
-    (destination / descriptor).write_bytes(data)
-    for name, integrity in expected.items():
-        if name not in files:
-            raise RuntimeError(f"Archive does not provide descriptor file: {name}")
-        target = destination / name
-        if not target.exists():
-            temporary = target.with_name(target.name + ".download")
-            try:
-                with request(files[name]) as response, temporary.open("wb") as output:
-                    shutil.copyfileobj(response, output)
-                verify_file(temporary, integrity)
-                temporary.replace(target)
-            finally:
-                temporary.unlink(missing_ok=True)
-        verify_file(target, integrity)
-    provenance = {
-        "source": source,
-        "version": version,
-        "descriptor_sha256": hashlib.sha256(data).hexdigest(),
-        "files": expected,
-    }
-    record = re.sub(r"[^A-Za-z0-9._-]", "_", f"{source}-{version}") + "-source.json"
-    (destination / record).write_text(json.dumps(provenance, indent=2) + "\n")
-    print(f"Retained exact archived sources for {source}={version}", flush=True)
-
-
-def main():
+if __name__ == "__main__":
     destination = ROOT / "build/third-party-sources/ubuntu"
     destination.mkdir(parents=True, exist_ok=True)
     versions = (
         (ROOT / "build/notices/native-package-versions.txt").read_text().splitlines()
     )
     packages = {tuple(line.split()[2:4]) for line in versions if line.strip()}
-    if "--verify-only" in sys.argv[1:]:
-        verify_cached_sources(packages, destination)
-        print("Verified cached Ubuntu source packages", flush=True)
-        return
-    for source, version in sorted(packages):
-        result = subprocess.run(
-            ["apt-get", "source", "--download-only", f"{source}={version}"],
-            cwd=destination,
-        )
-        if result.returncode:
-            download_launchpad_sources(source, version, destination)
-    verify_cached_sources(packages, destination)
-
-
-if __name__ == "__main__":
-    main()
+    stage_sources(packages, destination, verify_only="--verify-only" in sys.argv[1:])

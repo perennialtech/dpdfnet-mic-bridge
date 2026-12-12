@@ -32,28 +32,21 @@ def dependencies(path: Path) -> list[Path]:
 def main():
     (DEST / "bin").mkdir(parents=True, exist_ok=True)
     (DEST / "lib").mkdir(exist_ok=True)
-    pending = []
+    clients = []
     for name in ("pactl", "parec", "pacat"):
         source = shutil.which(name)
         if source is None:
             raise RuntimeError(f"Missing required build client: {name}")
-        pending.append(Path(source))
+        clients.append(Path(source))
         shutil.copy2(source, DEST / "bin" / name)
-    visited = set()
-    provenance = []
-    while pending:
-        path = pending.pop()
-        if str(path) in visited:
-            continue
-        visited.add(str(path))
-        provenance.append(str(path))
-        for dependency in dependencies(path):
-            shutil.copy2(dependency, DEST / "lib" / dependency.name)
-            pending.append(dependency)
-    (DEST / "provenance.json").write_text(
-        json.dumps(sorted(provenance), indent=2) + "\n"
-    )
-    print(f"Staged {len(visited)} audio client binaries/libraries")
+
+    # ldd reports the full dependency tree of each executable.
+    libraries = {path for client in clients for path in dependencies(client)}
+    for path in libraries:
+        shutil.copy2(path, DEST / "lib" / path.name)
+    paths = sorted(map(str, [*clients, *libraries]))
+    (DEST / "provenance.json").write_text(json.dumps(paths, indent=2) + "\n")
+    print(f"Staged {len(paths)} audio client binaries/libraries")
 
 
 if __name__ == "__main__":
