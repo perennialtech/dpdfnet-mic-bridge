@@ -3,12 +3,12 @@
 import argparse
 import platform
 
-from ..models.registry import DEFAULT_MODEL, model_native_sample_rate
+from ..models import DEFAULT_MODEL, model_native_sample_rate
 
 
 def devices_command(args: argparse.Namespace) -> int:
     if platform.system() == "Linux":
-        from ..audio.pulse import microphones
+        from .pulse import microphones
 
         print("PulseAudio-compatible microphone sources")
         for item in microphones():
@@ -20,8 +20,8 @@ def devices_command(args: argparse.Namespace) -> int:
         raise RuntimeError("The bridge supports Windows and Linux.")
 
     from .. import _native_audio
-    from ..audio.inventory import HOST_APIS, query_audio_inventory
-    from ..audio.stderr import silence_native_stderr
+    from .inventory import HOST_APIS, query_audio_inventory
+    from .stderr import silence_native_stderr
     from ..bridge.config import channels
 
     if args.all_apis and args.hostapi not in (None, "all"):

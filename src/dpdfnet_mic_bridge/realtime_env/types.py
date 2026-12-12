@@ -74,24 +74,18 @@ class RuntimeTuningRequest:
     windows_mmcss_task: str = DEFAULT_WINDOWS_MMCSS_TASK
 
 
-@dataclass(frozen=True)
-class RuntimeTuningResult:
-    mode: RealtimeMode
+@dataclass(frozen=True, kw_only=True)
+class TuningResult:
     checks: tuple[CheckResult, ...] = ()
     actions: tuple[AppliedAction, ...] = ()
 
     @property
     def warnings(self) -> tuple[str, ...]:
-        lines: list[str] = []
-        for check in self.checks:
-            line = check.warning_line
-            if line is not None:
-                lines.append(line)
-        for action in self.actions:
-            line = action.warning_line
-            if line is not None:
-                lines.append(line)
-        return tuple(lines)
+        return tuple(
+            line
+            for item in (*self.checks, *self.actions)
+            if (line := item.warning_line) is not None
+        )
 
     @property
     def critical_failures(self) -> tuple[CheckResult, ...]:
@@ -105,34 +99,25 @@ class RuntimeTuningResult:
     def ok(self) -> bool:
         return not self.critical_failures and not self.failed_actions
 
+    def ensure(self, mode: RealtimeMode, context: str):
+        if mode == "strict" and not self.ok:
+            issues = (*self.critical_failures, *self.failed_actions)
+            detail = "\n".join(f"  - {item.warning_line}" for item in issues)
+            raise RuntimeError(f"{context} failed in strict realtime mode.\n{detail}")
+
 
 @dataclass(frozen=True)
-class ThreadTuningResult:
+class ThreadTuningResult(TuningResult):
     requested: bool
     thread_role: str
-    checks: tuple[CheckResult, ...] = ()
-    actions: tuple[AppliedAction, ...] = ()
 
     @property
     def ok(self) -> bool:
-        if not self.requested:
-            return True
-        return not any(check.is_critical_failure for check in self.checks) and not any(
-            action.failed for action in self.actions
-        )
+        return not self.requested or super().ok
 
     @property
     def warning_lines(self) -> tuple[str, ...]:
-        lines: list[str] = []
-        for check in self.checks:
-            line = check.warning_line
-            if line is not None:
-                lines.append(f"{self.thread_role}: {line}")
-        for action in self.actions:
-            line = action.warning_line
-            if line is not None:
-                lines.append(f"{self.thread_role}: {line}")
-        return tuple(lines)
+        return tuple(f"{self.thread_role}: {line}" for line in self.warnings)
 
 
 @dataclass(frozen=True)
@@ -143,34 +128,3 @@ class PersistentApplyRequest:
     linux_memlock_kb: int = DEFAULT_LINUX_MEMLOCK_KB
     windows_power: bool = True
     windows_services: bool = True
-
-
-@dataclass(frozen=True)
-class PersistentApplyResult:
-    checks: tuple[CheckResult, ...] = ()
-    actions: tuple[AppliedAction, ...] = ()
-
-    @property
-    def warnings(self) -> tuple[str, ...]:
-        lines: list[str] = []
-        for check in self.checks:
-            line = check.warning_line
-            if line is not None:
-                lines.append(line)
-        for action in self.actions:
-            line = action.warning_line
-            if line is not None:
-                lines.append(line)
-        return tuple(lines)
-
-    @property
-    def critical_failures(self) -> tuple[CheckResult, ...]:
-        return tuple(check for check in self.checks if check.is_critical_failure)
-
-    @property
-    def failed_actions(self) -> tuple[AppliedAction, ...]:
-        return tuple(action for action in self.actions if action.failed)
-
-    @property
-    def ok(self) -> bool:
-        return not self.critical_failures and not self.failed_actions

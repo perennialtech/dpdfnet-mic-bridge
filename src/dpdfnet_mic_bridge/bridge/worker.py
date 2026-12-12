@@ -9,7 +9,6 @@ from typing import Any, Callable
 
 import numpy as np
 
-from ..realtime_env.errors import RealtimeSetupError
 from ..realtime_env.threading import (
     close_thread_realtime_context,
     configure_realtime_worker_thread,
@@ -133,17 +132,9 @@ class EnhancementWorker:
             self._thread_tuning_result = configure_realtime_worker_thread(
                 self._realtime_request
             )
-            if (
-                self._realtime_request.mode == "strict"
-                and not self._thread_tuning_result.ok
-            ):
-                detail = "\n".join(
-                    f"  - {line}" for line in self._thread_tuning_result.warning_lines
-                )
-                raise RealtimeSetupError(
-                    "worker thread realtime setup failed in strict realtime mode."
-                    + (f"\n{detail}" if detail else "")
-                )
+            self._thread_tuning_result.ensure(
+                self._realtime_request.mode, "worker thread realtime setup"
+            )
 
             target = self._engine.target_output_queue_frames()
             for start in range(0, target, self._block_size):

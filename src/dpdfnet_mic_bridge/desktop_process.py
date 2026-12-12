@@ -131,8 +131,7 @@ def internal_command(argv: list[str]) -> int:
 
         import numpy as np
 
-        from .models.loading import load_enhancer
-        from .models.registry import MODEL_SAMPLE_RATES
+        from .models import MODEL_SAMPLE_RATES, load_enhancer
 
         for model, rate in MODEL_SAMPLE_RATES.items():
             print(f"Testing bundled model {model}...", flush=True)
@@ -174,7 +173,7 @@ def internal_command(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", required=True)
     selected = parser.parse_args(argv[1:])
-    from .cli.parser import build_parser
+    from .app import build_parser
 
     args = build_parser().parse_args(["run", "--realtime", "off"])
     args.source = selected.device
@@ -188,43 +187,27 @@ def internal_command(argv: list[str]) -> int:
     event_stream = sys.stdout
     event_output_lock = threading.Lock()
 
-    def emit_event(message: dict):
+    def emit(event, **fields):
         with event_output_lock:
-            event_stream.write(json.dumps(message) + "\n")
-            event_stream.flush()
+            print(json.dumps({"event": event, **fields}), file=event_stream, flush=True)
 
     def ready(microphone_name=None):
-        message = {"event": "ready"}
-        if microphone_name is not None:
-            message["microphone"] = microphone_name
-        emit_event(message)
+        if microphone_name is None:
+            emit("ready")
+        else:
+            emit("ready", microphone=microphone_name)
 
     def endpoints(endpoint):
-        emit_event(
-            {
-                "event": "endpoints",
-                "sink": endpoint.render_name,
-                "modules": endpoint.module_ids,
-            }
-        )
+        emit("endpoints", sink=endpoint.render_name, modules=endpoint.module_ids)
 
-    # Audio workers only enqueue transitions; a separate thread writes IPC so
-    # notifications cannot block microphone capture or inference.
-    health_events: queue.SimpleQueue[tuple[str, float, int] | None] = (
-        queue.SimpleQueue()
-    )
+    # Publish endpoint ownership immediately. Health updates alone originate
+    # on the audio threads and must never wait for the pipe.
+    health_events = queue.SimpleQueue()
 
     def forward_health():
         while (transition := health_events.get()) is not None:
             state, rtf, sequence = transition
-            emit_event(
-                {
-                    "event": "inference_health",
-                    "state": state,
-                    "rtf": rtf,
-                    "sequence": sequence,
-                }
-            )
+            emit("inference_health", state=state, rtf=rtf, sequence=sequence)
 
     sender = threading.Thread(target=forward_health, name="desktop-health", daemon=True)
     sender.start()

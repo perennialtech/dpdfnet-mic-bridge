@@ -1,7 +1,9 @@
+import pytest
+
 from dpdfnet_mic_bridge.realtime_env.types import (
     AppliedAction,
     CheckResult,
-    RuntimeTuningResult,
+    TuningResult,
     ThreadTuningResult,
 )
 
@@ -29,8 +31,7 @@ def test_runtime_result_computed_properties():
         detail="action failed",
     )
 
-    result = RuntimeTuningResult(
-        mode="strict",
+    result = TuningResult(
         checks=(warning, critical),
         actions=(failed_action,),
     )
@@ -38,6 +39,9 @@ def test_runtime_result_computed_properties():
     assert result.critical_failures == (critical,)
     assert result.failed_actions == (failed_action,)
     assert not result.ok
+    with pytest.raises(RuntimeError, match="strict realtime mode"):
+        result.ensure("strict", "process tuning")
+    result.ensure("auto", "process tuning")
     assert "warn: soft problem" in result.warnings
     assert "crit: hard problem; fix it" in result.warnings
     assert "action: action failed" in result.warnings

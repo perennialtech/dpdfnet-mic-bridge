@@ -16,7 +16,7 @@ from .types import (
     AppliedAction,
     CheckResult,
     PersistentApplyRequest,
-    PersistentApplyResult,
+    TuningResult,
 )
 
 LIMITS_PATH = Path("/etc/security/limits.d/95-dpdfnet-mic-bridge.conf")
@@ -427,7 +427,7 @@ def _write_managed_limits_file(content: str) -> AppliedAction:
     )
 
 
-def apply_persistent_setup(request: PersistentApplyRequest) -> PersistentApplyResult:
+def apply_persistent_setup(request: PersistentApplyRequest) -> TuningResult:
     username = _target_username()
     content = render_pam_limits_content(
         username,
@@ -457,7 +457,7 @@ def apply_persistent_setup(request: PersistentApplyRequest) -> PersistentApplyRe
                 evidence={},
             )
         )
-        return PersistentApplyResult(checks=checks, actions=tuple(actions))
+        return TuningResult(checks=checks, actions=tuple(actions))
 
     if os.geteuid() != 0:
         actions.append(
@@ -469,8 +469,8 @@ def apply_persistent_setup(request: PersistentApplyRequest) -> PersistentApplyRe
                 evidence={"effective_uid": os.geteuid()},
             )
         )
-        return PersistentApplyResult(checks=checks, actions=tuple(actions))
+        return TuningResult(checks=checks, actions=tuple(actions))
 
     actions.append(_write_managed_limits_file(content))
     actions.append(apply_cpu_governor_performance())
-    return PersistentApplyResult(checks=checks, actions=tuple(actions))
+    return TuningResult(checks=checks, actions=tuple(actions))

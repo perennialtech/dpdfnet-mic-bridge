@@ -8,8 +8,8 @@ import threading
 import time
 from typing import Callable
 
-from ..models.loading import load_enhancer
-from ..realtime_env.runtime import RealtimeRuntimeManager
+from ..models import load_enhancer
+from ..realtime_env.runtime import process_tuning
 from ..realtime_env.types import RuntimeTuningRequest
 
 
@@ -50,9 +50,7 @@ def run_bridge(
     from .worker import EnhancementWorker
 
     request = RuntimeTuningRequest(mode=args.realtime)
-    with RealtimeRuntimeManager(request) as realtime:
-        tuning = realtime.apply_process_tuning()
-        realtime.strict_raise_if_needed(tuning, "process realtime setup")
+    with process_tuning(request) as tuning:
         print("Checking microphone and virtual cable route...", flush=True)
         route = open_route(args, query_audio_inventory())
         engine = route.engine
