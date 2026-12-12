@@ -2,14 +2,8 @@
 
 from __future__ import annotations
 
-import platform
-
 # Display-name order intentionally defines CLI presentation order.
 HOSTAPI_FILTER_DISPLAY_NAMES: dict[str, str] = {
-    "pipewire": "PipeWire",
-    "pulse": "PulseAudio",
-    "jack": "JACK",
-    "alsa": "ALSA",
     "wasapi": "Windows WASAPI",
     "mme": "MME",
     "directsound": "Windows DirectSound",
@@ -20,10 +14,6 @@ HOSTAPI_FILTER_DISPLAY_NAMES: dict[str, str] = {
 LIST_DEVICE_HOSTAPI_CHOICES: tuple[str, ...] = tuple(HOSTAPI_FILTER_DISPLAY_NAMES)
 
 HOSTAPI_FILTER_ALIASES: dict[str, tuple[str, ...]] = {
-    "pipewire": ("pipewire",),
-    "pulse": ("pulseaudio",),
-    "jack": ("jack audio connection kit", "jack"),
-    "alsa": ("alsa",),
     "wasapi": ("windows wasapi", "wasapi"),
     "mme": ("mme",),
     "directsound": ("windows directsound", "directsound"),
@@ -31,19 +21,10 @@ HOSTAPI_FILTER_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 HOSTAPI_PREFERENCE_SCORES: dict[str, int] = {
-    "pipewire": 110,
     "wasapi": 100,
-    "pulse": 95,
-    "jack": 80,
     "wdm-ks": 80,
-    "alsa": 60,
     "directsound": 40,
     "mme": 20,
-}
-
-_DEFAULT_LIST_HOSTAPI_ORDER_BY_SYSTEM: dict[str, tuple[str, ...]] = {
-    "Windows": ("wasapi",),
-    "Linux": ("pipewire", "pulse", "jack", "alsa"),
 }
 
 
@@ -83,8 +64,6 @@ def resolve_list_hostapi_filter(
     requested_hostapi: str | None,
     all_apis: bool,
     hostapi_names: list[str],
-    *,
-    system: str | None = None,
 ) -> str:
     if all_apis:
         if requested_hostapi not in (None, "all"):
@@ -94,14 +73,11 @@ def resolve_list_hostapi_filter(
     if requested_hostapi is not None:
         return str(requested_hostapi)
 
-    current_system = platform.system() if system is None else system
-    available = available_known_hostapi_filters(hostapi_names)
-
-    for candidate in _DEFAULT_LIST_HOSTAPI_ORDER_BY_SYSTEM.get(current_system, ()):
-        if candidate in available:
-            return candidate
-
-    return "all"
+    return (
+        "wasapi"
+        if "wasapi" in available_known_hostapi_filters(hostapi_names)
+        else "all"
+    )
 
 
 def hostapi_preference_score(hostapi_name: str) -> int:
@@ -109,16 +85,3 @@ def hostapi_preference_score(hostapi_name: str) -> int:
     if key is None:
         return 0
     return HOSTAPI_PREFERENCE_SCORES.get(key, 0)
-
-
-def same_hostapi_guidance() -> str:
-    system = platform.system()
-    if system == "Windows":
-        return "Choose two devices from the same host API, ideally WASAPI on Windows."
-    if system == "Linux":
-        return (
-            "Choose two devices from the same host API, ideally PipeWire if your "
-            "PortAudio build exposes it, otherwise PulseAudio, then JACK, then ALSA "
-            "on Linux/PipeWire."
-        )
-    return "Choose two devices from the same host API."

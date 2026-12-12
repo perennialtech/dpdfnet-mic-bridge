@@ -30,18 +30,11 @@ if sys.platform == "linux":
         binaries.append((str(path), "pulse/bin"))
     binaries += [(str(path), "pulse/lib") for path in (pulse / "lib").iterdir()]
 
-portaudio_path = (
-    os.environ.get("PORTAUDIO_DLL")
-    or os.environ.get("PORTAUDIO_SO")
-    or os.environ.get("PORTAUDIO_DYLIB")
-)
-
-if portaudio_path:
-    if not Path(portaudio_path).is_file():
-        raise RuntimeError(f"PortAudio library does not exist: {portaudio_path}")
+if sys.platform == "win32":
+    portaudio_path = os.environ.get("PORTAUDIO_DLL")
+    if not portaudio_path or not Path(portaudio_path).is_file():
+        raise RuntimeError("PORTAUDIO_DLL must name the vcpkg PortAudio runtime DLL")
     binaries.append((portaudio_path, "."))
-elif sys.platform == "win32":
-    raise RuntimeError("PORTAUDIO_DLL must name the vcpkg PortAudio runtime DLL")
 
 launcher_path = os.path.join(SPECPATH, "launcher.py")
 hooks_path = os.path.join(SPECPATH, "hooks")
@@ -68,6 +61,8 @@ a = Analysis(
 pyz = PYZ(a.pure)
 
 if sys.platform == "linux":
+    if any("_native_audio." in name or "libportaudio" in name for name, _, _ in a.binaries):
+        raise RuntimeError("Linux bundle unexpectedly contains Windows audio dependencies")
     sys.path.insert(0, str(root / "packaging"))
     from stage_notices import append_native_notices
     system_libraries = [source for _, source, _ in a.binaries if source.startswith(("/lib/", "/usr/lib/"))]

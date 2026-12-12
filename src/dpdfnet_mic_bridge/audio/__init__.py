@@ -1,1 +1,1 @@
-"""PortAudio device discovery, probing, selection, and audio policy."""
+"""PulseAudio transport and Windows WASAPI device selection."""

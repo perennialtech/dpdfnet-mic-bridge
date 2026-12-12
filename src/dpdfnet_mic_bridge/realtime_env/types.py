@@ -8,8 +8,6 @@ from typing import Literal
 REALTIME_MODE_CHOICES = ("auto", "strict", "off")
 
 DEFAULT_LINUX_NICE = -10
-DEFAULT_LINUX_WORKER_RT_PRIORITY = 10
-DEFAULT_LINUX_CALLBACK_RT_PRIORITY = 20
 DEFAULT_LINUX_RTPRIO_LIMIT = 30
 DEFAULT_LINUX_MEMLOCK_KB = 1_048_576
 
@@ -70,15 +68,7 @@ class AppliedAction:
 @dataclass(frozen=True)
 class RuntimeTuningRequest:
     mode: RealtimeMode
-    sample_rate: int | None = None
-    block_size: int | None = None
-    block_ms: float | None = None
-    hostapi_name: str | None = None
-    hostapi_key: str | None = None
-    latency: str | None = None
     linux_nice: int = DEFAULT_LINUX_NICE
-    linux_worker_rt_priority: int = DEFAULT_LINUX_WORKER_RT_PRIORITY
-    linux_callback_rt_priority: int = DEFAULT_LINUX_CALLBACK_RT_PRIORITY
     linux_memlock_kb: int = DEFAULT_LINUX_MEMLOCK_KB
     windows_timer_ms: int = DEFAULT_WINDOWS_TIMER_MS
     windows_mmcss_task: str = DEFAULT_WINDOWS_MMCSS_TASK

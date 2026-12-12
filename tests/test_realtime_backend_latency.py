@@ -1,51 +1,36 @@
 import os
+from types import SimpleNamespace
 
-from dpdfnet_mic_bridge.realtime_env.backend_latency import (
-    probe_backend_latency_context,
-)
+import pytest
 
-
-def test_pipewire_latency_env_is_restored(monkeypatch):
-    monkeypatch.setenv("PIPEWIRE_LATENCY", "old")
-
-    with probe_backend_latency_context(
-        hostapi_name="PipeWire",
-        sample_rate=48000,
-        block_size=960,
-        block_ms=20.0,
-        mode="auto",
-    ):
-        assert os.environ["PIPEWIRE_LATENCY"] == "960/48000"
-
-    assert os.environ["PIPEWIRE_LATENCY"] == "old"
+from dpdfnet_mic_bridge.app import main
+from dpdfnet_mic_bridge.bridge import pulse_runner, runner
 
 
-def test_pulse_latency_env_is_restored_when_absent(monkeypatch):
-    monkeypatch.delenv("PULSE_LATENCY_MSEC", raising=False)
-    monkeypatch.delenv("PIPEWIRE_LATENCY", raising=False)
+@pytest.mark.parametrize("mode", ["off", "auto", "strict"])
+@pytest.mark.parametrize("latency", ["old", None])
+def test_linux_route_leaves_latency_environment_unchanged(monkeypatch, mode, latency):
+    monkeypatch.setattr(runner.platform, "system", lambda: "Linux")
+    for key in ("PULSE_LATENCY_MSEC", "PIPEWIRE_LATENCY"):
+        if latency is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, latency)
 
-    with probe_backend_latency_context(
-        hostapi_name="PulseAudio",
-        sample_rate=48000,
-        block_size=960,
-        block_ms=20.1,
-        mode="auto",
-    ):
-        assert os.environ["PULSE_LATENCY_MSEC"] == "21"
-        assert os.environ["PIPEWIRE_LATENCY"] == "960/48000"
+    def stream(args, *events):
+        assert args.realtime == mode
+        assert args.source == "usb"
+        assert os.environ.get("PIPEWIRE_LATENCY") == latency
+        assert os.environ.get("PULSE_LATENCY_MSEC") == latency
+        return 42
 
-    assert "PULSE_LATENCY_MSEC" not in os.environ
-    assert "PIPEWIRE_LATENCY" not in os.environ
+    monkeypatch.setattr(pulse_runner, "run_pulse_bridge", stream)
+    assert main(["run", "--source", "usb", "--realtime", mode]) == 42
+    assert os.environ.get("PIPEWIRE_LATENCY") == latency
+    assert os.environ.get("PULSE_LATENCY_MSEC") == latency
 
 
-def test_latency_context_off_is_noop(monkeypatch):
-    monkeypatch.delenv("PIPEWIRE_LATENCY", raising=False)
-
-    with probe_backend_latency_context(
-        hostapi_name="PipeWire",
-        sample_rate=48000,
-        block_size=960,
-        block_ms=20.0,
-        mode="off",
-    ):
-        assert "PIPEWIRE_LATENCY" not in os.environ
+def test_linux_does_not_reinterpret_native_ids_as_pulse_sources(monkeypatch):
+    monkeypatch.setattr(runner.platform, "system", lambda: "Linux")
+    with pytest.raises(ValueError, match="Remove --output"):
+        runner.run_bridge(SimpleNamespace(input=5, output=6))

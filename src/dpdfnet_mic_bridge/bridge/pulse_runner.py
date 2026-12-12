@@ -1,4 +1,4 @@
-"""Linux desktop audio path, independent of PortAudio's compiled backends."""
+"""Linux desktop and command-line audio over PulseAudio or PipeWire-Pulse."""
 
 from __future__ import annotations
 

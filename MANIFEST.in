@@ -1,0 +1,2 @@
+include rust/native_audio/Cargo.toml rust/native_audio/Cargo.lock rust/native_audio/build.rs
+recursive-include rust/native_audio/src *.rs

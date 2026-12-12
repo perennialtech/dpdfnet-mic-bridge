@@ -2,44 +2,25 @@
 
 from __future__ import annotations
 
-import platform
-
-from .. import _native_audio as native_audio
 from .stderr import silence_native_stderr
 from .types import AudioInventory
 
 
 def query_audio_inventory() -> AudioInventory:
     """Query native PortAudio once and return a plain-Python inventory snapshot."""
+    from .. import _native_audio
+
     try:
         with silence_native_stderr():
-            snapshot = native_audio.query_audio_inventory()
+            snapshot = _native_audio.query_audio_inventory()
         devices = [dict(item) for item in snapshot["devices"]]
         hostapi_names = [str(item) for item in snapshot["hostapi_names"]]
     except Exception as exc:
         detail_text = str(exc).strip()
         detail = detail_text.splitlines()[0] if detail_text else type(exc).__name__
-        system = platform.system()
-
-        if system == "Windows":
-            guidance = (
-                "Windows did not provide a usable native PortAudio device list. "
-                "Make sure your audio devices appear in Windows sound settings, "
-                "and if you plan to bridge into VB-CABLE, install it beforehand outside this script."
-            )
-        elif system == "Linux":
-            guidance = (
-                "Native PortAudio could not enumerate Linux audio devices. Make sure your "
-                "audio session is running and that your PortAudio build can see the "
-                "expected PipeWire, PulseAudio, JACK, or ALSA backend."
-            )
-        else:
-            guidance = (
-                "Native PortAudio could not enumerate audio devices on this system."
-            )
-
         raise RuntimeError(
-            f"Could not query audio devices.\n{guidance}\nDetails: {detail}"
+            "Could not query audio devices. Check Windows sound settings and VB-CABLE.\n"
+            f"Details: {detail}"
         ) from exc
 
     inventory = AudioInventory(devices=devices, hostapi_names=hostapi_names)

@@ -58,7 +58,7 @@ def _stop_client(process: subprocess.Popen) -> None:
 
 
 class PulseTransport:
-    """Bounded, interruptible raw PCM pipes; no ALSA device enumeration."""
+    """Bounded, interruptible raw PCM pipes for the PulseAudio clients."""
 
     def __init__(self, source: str, sink: str, rate: int, stop: threading.Event):
         self.source, self.sink, self.rate, self.stop = source, sink, rate, stop
