@@ -7,8 +7,8 @@ requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = [
-    "dpdfnet-native @ https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=3cd622b439c23825a4b1d95ba5c6f406ef139df03e40202c25f7dfca417f8e77 ; sys_platform == 'linux'",
-    "dpdfnet-native @ https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-win_amd64.whl#sha256=6156432f2e33b6c4c5d82c98bbe0e07871461f26993bdcec99689f247701e121 ; sys_platform == 'win32'",
+    "dpdfnet-native @ https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=e643a5a56565b0d5a0dc1a0743222642fb3c6a8065853475b26b4ae57a570e48 ; sys_platform == 'linux'",
+    "dpdfnet-native @ https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-win_amd64.whl#sha256=a31b5f6d133d2e6a5fbe58b8dfa8651be1258c5b4eb7cc5ca920e927c7e4a766 ; sys_platform == 'win32'",
     "numba>=0.68.1", # Keep the current Numba floor for librosa.
     "numpy>=2.5.5",
     "PySide6-Essentials==6.12.0",

@@ -5,7 +5,7 @@ interpreter, libraries, audio clients or model weights.
 
 ## DPDFNet runtime and models
 
-The [dpdfnet-native release](https://github.com/perennialtech/DPDFNet/releases/tag/v0.1.0)
+The [dpdfnet-native release](https://github.com/perennialtech/DPDFNet/releases/tag/v0.1.1)
 provides the native runtime and quantized `dpdfnet2_48khz_hr` and
 `dpdfnet8_48khz_hr` weights under Apache-2.0. The license is included in
 `notices/dpdfnet-native`. The models derive from
