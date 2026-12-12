@@ -238,12 +238,4 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ ! -s .github/release-notes.md ]; then
-            echo "::error::Missing release notes in $GITHUB_REF_NAME: .github/release-notes.md" >&2
-            exit 1
-          fi
-          notes="$(cat .github/release-notes.md)"
-          gh release create "$GITHUB_REF_NAME" release/* --verify-tag \
-            --title "DPDFNet Mic Bridge ${GITHUB_REF_NAME#v}" --generate-notes \
-            --notes "$notes"
+        run: uv run --no-project python packaging/publish_release.py "$GITHUB_REF_NAME"

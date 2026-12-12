@@ -90,9 +90,7 @@ def main():
     DEST.mkdir(parents=True, exist_ok=True)
     (DEST / "python-packages.json").unlink(missing_ok=True)
     shutil.copy2(ROOT / "LICENSE", DEST / "LICENSE-application.txt")
-    shutil.copy2(
-        ROOT / "packaging/THIRD_PARTY_NOTICES.md", DEST / "THIRD_PARTY_NOTICES.md"
-    )
+    shutil.copy2(ROOT / "NOTICE", DEST / "THIRD_PARTY_NOTICES.md")
     shutil.copy2(find_python_license(), DEST / "LICENSE-Python.txt")
     pending = ["dpdfnet-mic-bridge"]
     visited = set()
