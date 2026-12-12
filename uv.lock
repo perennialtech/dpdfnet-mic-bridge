@@ -370,8 +370,8 @@ name = "dpdfnet-mic-bridge"
 version = "0.6.2"
 source = { editable = "." }
 dependencies = [
-    { name = "dpdfnet-native", version = "0.1.0", source = { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }, marker = "sys_platform == 'linux'" },
-    { name = "dpdfnet-native", version = "0.1.0", source = { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
+    { name = "dpdfnet-native", version = "0.1.1", source = { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }, marker = "sys_platform == 'linux'" },
+    { name = "dpdfnet-native", version = "0.1.1", source = { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
     { name = "numba" },
     { name = "numpy" },
     { name = "pyside6-essentials" },
@@ -394,8 +394,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "dpdfnet-native", marker = "sys_platform == 'linux'", url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" },
-    { name = "dpdfnet-native", marker = "sys_platform == 'win32'", url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-win_amd64.whl" },
+    { name = "dpdfnet-native", marker = "sys_platform == 'linux'", url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" },
+    { name = "dpdfnet-native", marker = "sys_platform == 'win32'", url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-win_amd64.whl" },
     { name = "numba", specifier = ">=0.68.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pyside6-essentials", specifier = "==6.12.0" },
@@ -418,8 +418,8 @@ dev = [
 
 [[package]]
 name = "dpdfnet-native"
-version = "0.1.0"
-source = { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }
+version = "0.1.1"
+source = { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'linux'",
     "python_full_version < '3.15' and sys_platform == 'linux'",
@@ -431,7 +431,7 @@ dependencies = [
     { name = "tqdm" },
 ]
 wheels = [
-    { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:3cd622b439c23825a4b1d95ba5c6f406ef139df03e40202c25f7dfca417f8e77" },
+    { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e643a5a56565b0d5a0dc1a0743222642fb3c6a8065853475b26b4ae57a570e48" },
 ]
 
 [package.metadata]
@@ -447,8 +447,8 @@ provides-extras = ["test", "mp3"]
 
 [[package]]
 name = "dpdfnet-native"
-version = "0.1.0"
-source = { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-win_amd64.whl" }
+version = "0.1.1"
+source = { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-win_amd64.whl" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
     "python_full_version < '3.15' and sys_platform == 'win32'",
@@ -460,7 +460,7 @@ dependencies = [
     { name = "tqdm" },
 ]
 wheels = [
-    { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-win_amd64.whl", hash = "sha256:6156432f2e33b6c4c5d82c98bbe0e07871461f26993bdcec99689f247701e121" },
+    { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-win_amd64.whl", hash = "sha256:a31b5f6d133d2e6a5fbe58b8dfa8651be1258c5b4eb7cc5ca920e927c7e4a766" },
 ]
 
 [package.metadata]
