@@ -24,18 +24,10 @@ impl SpscSampleRing {
         }
     }
 
-    pub(crate) fn capacity(&self) -> usize {
-        self.capacity
-    }
-
     pub(crate) fn available(&self) -> usize {
         let read = self.read.load(Ordering::Acquire);
         let write = self.write.load(Ordering::Acquire);
         write.wrapping_sub(read)
-    }
-
-    pub(crate) fn space(&self) -> usize {
-        self.capacity - self.available()
     }
 
     /// Discard the oldest queued frames.
@@ -77,7 +69,8 @@ impl SpscSampleRing {
             self.copy_into_ring(write, input.as_ptr(), count);
         }
 
-        self.write.store(write.wrapping_add(count), Ordering::Release);
+        self.write
+            .store(write.wrapping_add(count), Ordering::Release);
         true
     }
 

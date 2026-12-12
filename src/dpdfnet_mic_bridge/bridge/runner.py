@@ -13,84 +13,15 @@ from ..realtime_env.runtime import RealtimeRuntimeManager
 from ..realtime_env.types import RuntimeTuningRequest
 
 
-def _first_line(text: str | None) -> str | None:
-    if text is None:
-        return None
-
-    stripped = text.strip()
-    if not stripped:
-        return None
-
-    line = stripped.splitlines()[0]
-    if len(line) > 180:
-        return line[:177] + "..."
-    return line
-
-
-def _native_failure_from_stats(stats: dict, *, realtime_mode: str) -> str | None:
-    fatal_error = str(stats.get("fatal_error", "none"))
-    if fatal_error and fatal_error != "none":
-        return f"Native audio callback reported fatal error: {fatal_error}."
-
-    state = str(stats.get("state", ""))
-    if state == "failed":
-        return "Native audio engine entered failed state."
-
-    callback_rt = str(stats.get("callback_realtime_status", "not_requested"))
-    if realtime_mode == "strict" and callback_rt == "failed":
-        return (
-            "Native callback realtime setup failed "
-            f"(error_code={stats.get('callback_realtime_error_code', 0)})."
+def _check_callback(stats: dict, mode: str):
+    if stats["null_callback_count"]:
+        raise RuntimeError("Native audio callback received a null buffer.")
+    if stats["oversized_callback_count"]:
+        raise RuntimeError("Native audio callback received an oversized buffer.")
+    if mode == "strict" and stats["callback_realtime_status"] == "failed":
+        raise RuntimeError(
+            f"Native callback realtime setup failed (error {stats['callback_realtime_error_code']})."
         )
-
-    return None
-
-
-def _native_stats_warning_lines(stats: dict) -> list[str]:
-    warning_keys = (
-        ("input_ring_dropped_blocks", "native_input_ring_dropped_blocks"),
-        ("input_ring_dropped_frames", "native_input_ring_dropped_frames"),
-        ("output_ring_dropped_blocks", "native_output_ring_dropped_blocks"),
-        ("output_ring_dropped_frames", "native_output_ring_dropped_frames"),
-        ("output_underrun_blocks", "native_output_underrun_blocks"),
-        ("output_underrun_frames", "native_output_underrun_frames"),
-        ("input_stale_dropped_blocks", "native_input_stale_dropped_blocks"),
-        ("input_stale_dropped_frames", "native_input_stale_dropped_frames"),
-        ("output_stale_dropped_blocks", "native_output_stale_dropped_blocks"),
-        ("output_stale_dropped_frames", "native_output_stale_dropped_frames"),
-        ("portaudio_input_underflow", "portaudio_input_underflow"),
-        ("portaudio_input_overflow", "portaudio_input_overflow"),
-        ("portaudio_output_underflow", "portaudio_output_underflow"),
-        ("portaudio_output_overflow", "portaudio_output_overflow"),
-        ("portaudio_priming_output", "portaudio_priming_output"),
-        ("oversized_callback_count", "native_oversized_callbacks"),
-        ("null_callback_count", "native_null_callbacks"),
-    )
-
-    lines: list[str] = []
-    for key, label in warning_keys:
-        try:
-            value = int(stats.get(key, 0) or 0)
-        except (TypeError, ValueError):
-            continue
-
-        if value:
-            lines.append(f"  - {label}: {value}")
-
-    fatal_error = str(stats.get("fatal_error", "none"))
-    if fatal_error and fatal_error != "none":
-        lines.append(f"  - native_fatal_error: {fatal_error}")
-
-    callback_rt = str(stats.get("callback_realtime_status", "not_requested"))
-    if callback_rt in {"failed", "unsupported"}:
-        lines.append(
-            "  - native_callback_realtime: "
-            f"{callback_rt} error_code={stats.get('callback_realtime_error_code', 0)}"
-        )
-    elif callback_rt == "pending":
-        lines.append("  - native_callback_realtime: pending")
-
-    return lines
 
 
 def run_bridge(
@@ -113,204 +44,117 @@ def run_bridge(
     if system != "Windows":
         raise RuntimeError("The bridge supports Windows and Linux.")
 
-    from .. import _native_audio
+    from ..audio.inventory import query_audio_inventory
     from ..audio.stderr import silence_native_stderr
-    from .config import build_run_config
-    from .device_selection import list_devices_handoff
-    from .summary import print_block_tuning_next_step, print_run_summary
+    from .config import open_route
     from .worker import EnhancementWorker
 
-    realtime_request = RuntimeTuningRequest(mode=args.realtime)
-    with RealtimeRuntimeManager(realtime_request) as realtime:
-        process_result = realtime.apply_process_tuning()
-        realtime.strict_raise_if_needed(process_result, "process realtime setup")
-
+    request = RuntimeTuningRequest(mode=args.realtime)
+    with RealtimeRuntimeManager(request) as realtime:
+        tuning = realtime.apply_process_tuning()
+        realtime.strict_raise_if_needed(tuning, "process realtime setup")
         print("Checking microphone and virtual cable route...", flush=True)
-        config = build_run_config(args)
-        print_run_summary(config, process_result, realtime.warning_lines())
-
-        print("Loading model...")
-        model_start = time.perf_counter()
-        try:
-            enhancer = load_enhancer(config.model_name, verbose=bool(args.verbose))
-        except Exception as exc:
-            detail = _first_line(str(exc)) or type(exc).__name__
-            raise RuntimeError(
-                f"Could not load DPDFNet model '{config.model_name}'.\n"
-                f"Details: {detail}"
-            ) from exc
-        model_elapsed = time.perf_counter() - model_start
-        print(f"Model ready ({model_elapsed:.2f}s).")
-        if stop_event.is_set():
-            return 0
-
-        memory_result = realtime.lock_memory_after_model_load()
-        realtime.strict_raise_if_needed(memory_result, "memory locking")
-
-        engine_config = _native_audio.AudioEngineConfig(
-            config.sample_rate,
-            config.block_size,
-            config.input_device_id,
-            config.output_device_id,
-            config.input_channels,
-            config.output_channels,
-            config.latency,
-            realtime.native_callback_enabled(),
+        route = open_route(args, query_audio_inventory())
+        engine = route.engine
+        mic, playback = route.microphone, route.playback
+        input_auto = args.input is None and args.source is None
+        block_ms = route.block_size * 1000 / route.sample_rate
+        print(f"\nMic bridge\n  model  {args.model} @ {route.sample_rate} Hz")
+        print(
+            f"  audio  Windows WASAPI, {route.block_size} frames / {block_ms:.3f} ms (auto), latency {args.latency}"
         )
-        with silence_native_stderr():
-            engine = _native_audio.AudioEngine(engine_config)
-
-        enhancement_worker = EnhancementWorker(
-            engine,
-            enhancer,
-            sample_rate=config.sample_rate,
-            block_size=config.block_size,
-            realtime_request=realtime_request,
-            on_health=on_health,
+        print(
+            f"  in     {mic.name} (id {mic.id}, {route.input_channels}ch, {'auto' if input_auto else 'manual'})"
         )
-
-        print("Starting native audio...")
-
-        stream_error: Exception | None = None
-        interrupted = False
-        engine_started = False
-        worker_started = False
-        native_stats: dict = {}
+        print(
+            f"  out    {playback.name} (id {playback.id}, {route.output_channels}ch, {'auto' if args.output is None else 'manual'})"
+        )
+        print(f"  rt     {args.realtime}")
+        for action in tuning.actions:
+            if action.status in ("applied", "failed"):
+                print(f"         {action.id} {action.status}")
+        print(f"  app    select '{route.app_microphone_name}' as the microphone")
+        if mic.recording is not None or mic.playback is not None:
+            print("  warn   input looks like a VB-CABLE endpoint")
+        for warning in tuning.warnings:
+            print(f"  warn   {warning}")
 
         try:
+            print("Loading model...", flush=True)
+            start = time.perf_counter()
+            try:
+                enhancer = load_enhancer(args.model, verbose=args.verbose)
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Could not load DPDFNet model '{args.model}'.\nDetails: {exc}"
+                ) from exc
+            print(f"Model ready ({time.perf_counter()-start:.2f}s).")
+            if stop_event.is_set():
+                return 0
+
+            worker = EnhancementWorker(
+                engine,
+                enhancer,
+                sample_rate=route.sample_rate,
+                block_size=route.block_size,
+                realtime_request=request,
+                on_health=on_health,
+            )
+            print("Starting native audio...", flush=True)
             with silence_native_stderr():
                 engine.start()
-            engine_started = True
-
-            enhancement_worker.start()
-            worker_started = True
-
-            print("Streaming." if on_ready else "Streaming. Ctrl+C stops.")
-            if on_ready:
-                on_ready(config.app_microphone_name)
-            print()
-
-            next_metrics_print = 0.0
-
-            while not stop_event.is_set():
-                worker_failure = enhancement_worker.failure
-                if worker_failure is not None:
-                    stream_error = RuntimeError(
-                        "The enhancement worker stopped unexpectedly."
-                    )
-                    try:
-                        engine.stop()
-                    finally:
-                        break
-
-                native_stats = dict(engine.stats())
-                enhancement_worker.observe_output_faults(native_stats)
-                native_failure = _native_failure_from_stats(
-                    native_stats,
-                    realtime_mode=args.realtime,
-                )
-                if native_failure is not None:
-                    stream_error = RuntimeError(native_failure)
-                    enhancement_worker.stop()
-                    break
-
-                if not engine.is_active():
-                    native_stats = dict(engine.stats())
-                    native_failure = _native_failure_from_stats(
-                        native_stats,
-                        realtime_mode=args.realtime,
-                    )
-                    stream_error = RuntimeError(
-                        native_failure
-                        or "The native audio stream stopped unexpectedly."
-                    )
-                    enhancement_worker.stop()
-                    break
-
-                now = time.perf_counter()
-                # Desktop children use newline-delimited messages. Terminal
-                # carriage-return metrics would accumulate in the GUI buffer.
-                if on_ready is None and now >= next_metrics_print:
-                    print("\r" + enhancement_worker.metrics_line(), end="", flush=True)
-                    next_metrics_print = now + 0.25
-
-                time.sleep(0.1)
-
-        except KeyboardInterrupt:
-            interrupted = True
-        except Exception as exc:
-            stream_error = exc
-        finally:
-            worker_stopped = True
-            if worker_started:
-                worker_stopped = enhancement_worker.stop(timeout=2.0)
-
-            if engine_started:
-                try:
-                    engine.stop()
-                except Exception as exc:
-                    if stream_error is None and not interrupted:
-                        stream_error = exc
-
+            worker.start()
             try:
-                native_stats = dict(engine.stats())
-            except Exception:
-                native_stats = {}
+                print("Streaming." if on_ready else "Streaming. Ctrl+C stops.")
+                if on_ready:
+                    on_ready(route.app_microphone_name)
+                next_metrics = 0.0
+                while not stop_event.is_set():
+                    if worker.failure is not None:
+                        break
+                    active = engine.is_active()
+                    stats = engine.stats()
+                    _check_callback(stats, args.realtime)
+                    if not active:
+                        raise RuntimeError(
+                            "The audio stream stopped unexpectedly. Check devices and retry."
+                        )
+                    worker.observe_output_faults(stats)
+                    if on_ready is None and time.perf_counter() >= next_metrics:
+                        print("\r" + worker.metrics_line(), end="", flush=True)
+                        next_metrics = time.perf_counter() + 0.25
+                    stop_event.wait(0.1)
+            except KeyboardInterrupt:
+                print("\nStopping...")
+            finally:
+                stopped = worker.stop()
+        finally:
+            engine.stop()
 
-            if not worker_stopped and stream_error is None and not interrupted:
-                stream_error = RuntimeError(
-                    "The enhancement worker did not stop within 2 seconds. "
-                    "Inference is stuck; the worker thread is daemonized so process exit is the hard termination boundary."
-                )
+        if not stopped:
+            raise RuntimeError("The enhancement worker did not stop within 2 seconds.")
+        if worker.failure is not None:
+            raise RuntimeError(
+                f"The enhancement worker stopped unexpectedly.\nDetails: {worker.failure}"
+            ) from worker.failure
 
-        print()
-        if interrupted:
-            print()
-            print("Stopping...")
-        elif (worker_failure := enhancement_worker.failure) is not None:
-            lines = ["The enhancement worker stopped unexpectedly."]
-            detail = _first_line(str(worker_failure))
-            if detail is not None:
-                lines.append(f"Details: {detail}")
-            lines.append(
-                "If this happens during streaming, retry with a larger block size."
+        stats = engine.stats()
+        _check_callback(stats, args.realtime)
+        callback = stats.pop("callback_realtime_status")
+        error = stats.pop("callback_realtime_error_code")
+        warnings = [f"{name}={count}" for name, count in stats.items() if count]
+        if callback in ("failed", "pending"):
+            warnings.append(f"native_callback_realtime={callback} error_code={error}")
+        warnings.extend(worker.warning_lines())
+        warnings.extend(tuning.warnings)
+        if warnings:
+            print("\nAudio warnings: " + ", ".join(warnings))
+            command = f"dpdfnet-mic-bridge run --model {args.model} --input {mic.id} --latency {args.latency}"
+            if args.output is not None:
+                command += f" --output {playback.id}"
+            print(
+                f"Block sizing is automatic ({route.block_size} frames / {block_ms:.3f} ms). Retry with:\n  {command}"
             )
-            raise RuntimeError("\n".join(lines)) from worker_failure
-        elif stream_error is not None:
-            detail = _first_line(str(stream_error)) or str(stream_error)
-
-            lines = [
-                "Failed to open or run the native audio stream.",
-                f"Details: {detail}",
-            ]
-            native_detail = _native_failure_from_stats(
-                native_stats,
-                realtime_mode=args.realtime,
-            )
-            if native_detail is not None and native_detail != detail:
-                lines.append(f"Native state: {native_detail}")
-            lines.append(list_devices_handoff("retry with fresh IDs if needed."))
-            raise RuntimeError("\n".join(lines)) from stream_error
-
-        native_warning_lines = _native_stats_warning_lines(native_stats)
-        worker_warning_lines = enhancement_worker.warning_lines()
-        realtime_warning_lines = [f"  - {line}" for line in realtime.warning_lines()]
-        warning_lines = [
-            *native_warning_lines,
-            *worker_warning_lines,
-            *realtime_warning_lines,
-        ]
-
-        print()
-        if warning_lines:
-            compact = ", ".join(
-                line.strip().removeprefix("- ").replace(": ", "=")
-                for line in warning_lines
-            )
-            print(f"Audio warnings: {compact}")
-            print_block_tuning_next_step(config)
         else:
-            print("Stopped cleanly.")
-        print()
-
+            print("\nStopped cleanly.")
         return 0

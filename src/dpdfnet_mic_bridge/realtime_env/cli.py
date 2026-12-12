@@ -51,9 +51,11 @@ def _status_result(args: argparse.Namespace) -> RuntimeTuningResult:
         )
 
     if system == "Windows" and args.input is not None and args.output is not None:
-        from ..bridge.config import build_run_config
+        from ..audio.inventory import query_audio_inventory
+        from ..bridge.config import open_route
 
-        build_run_config(args)
+        args.realtime = "off"
+        open_route(args, query_audio_inventory()).engine.stop()
 
     return RuntimeTuningResult(mode="auto", checks=tuple(checks))
 

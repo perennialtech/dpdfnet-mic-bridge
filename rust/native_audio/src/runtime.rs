@@ -11,6 +11,7 @@ struct RuntimeState {
 
 static PORTAUDIO_RUNTIME: Mutex<RuntimeState> = Mutex::new(RuntimeState { refs: 0 });
 
+#[pyo3::pyclass(unsendable)]
 pub(crate) struct PortAudioRuntime;
 
 impl PortAudioRuntime {

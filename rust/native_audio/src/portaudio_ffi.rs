@@ -59,15 +59,6 @@ pub(crate) struct PaStreamCallbackTimeInfo {
     pub(crate) output_buffer_dac_time: PaTime,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct PaStreamInfo {
-    pub(crate) struct_version: c_int,
-    pub(crate) input_latency: PaTime,
-    pub(crate) output_latency: PaTime,
-    pub(crate) sample_rate: c_double,
-}
-
 pub(crate) type PaStreamCallback = Option<
     unsafe extern "C" fn(
         input: *const c_void,
@@ -99,7 +90,6 @@ pub(crate) const PA_PRIMING_OUTPUT: PaStreamCallbackFlags = 0x0000_0010;
 extern "C" {
     pub(crate) fn Pa_Initialize() -> PaError;
     pub(crate) fn Pa_Terminate() -> PaError;
-    pub(crate) fn Pa_GetVersionText() -> *const c_char;
 
     pub(crate) fn Pa_GetDeviceCount() -> PaDeviceIndex;
     pub(crate) fn Pa_GetDeviceInfo(device: PaDeviceIndex) -> *const PaDeviceInfo;
@@ -129,7 +119,6 @@ extern "C" {
     pub(crate) fn Pa_AbortStream(stream: *mut PaStream) -> PaError;
     pub(crate) fn Pa_CloseStream(stream: *mut PaStream) -> PaError;
     pub(crate) fn Pa_IsStreamActive(stream: *mut PaStream) -> PaError;
-    pub(crate) fn Pa_GetStreamInfo(stream: *mut PaStream) -> *const PaStreamInfo;
 
     pub(crate) fn Pa_GetErrorText(error_code: PaError) -> *const c_char;
 }
@@ -144,8 +133,4 @@ pub(crate) fn c_string(ptr: *const c_char) -> String {
 
 pub(crate) fn error_text(error: PaError) -> String {
     unsafe { c_string(Pa_GetErrorText(error)) }
-}
-
-pub(crate) fn version_text() -> String {
-    unsafe { c_string(Pa_GetVersionText()) }
 }

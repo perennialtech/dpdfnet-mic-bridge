@@ -2,487 +2,327 @@ from types import SimpleNamespace
 
 import pytest
 
-from dpdfnet_mic_bridge.audio.types import AudioInventory
-from dpdfnet_mic_bridge.bridge import config, device_selection
+from dpdfnet_mic_bridge import desktop_process
+from dpdfnet_mic_bridge.audio import inventory
+from dpdfnet_mic_bridge.audio.inventory import AudioInventory, Device
+from dpdfnet_mic_bridge.bridge import config
+
+WASAPI = "Windows WASAPI"
+VIRTUAL = "VB-Audio Virtual Cable"
 
 
-def _inventory():
-    return AudioInventory(
-        hostapi_names=["Windows WASAPI", "Windows MME"],
-        devices=[
-            {
-                "id": 1,
-                "name": "Microphone (USB)",
-                "hostapi": 0,
-                "max_input_channels": 1,
-                "max_output_channels": 0,
-            },
-            {
-                "id": 2,
-                "name": "Unrelated Headset",
-                "hostapi": 0,
-                "max_input_channels": 0,
-                "max_output_channels": 2,
-            },
-            {
-                "id": 3,
-                "name": "CABLE Input (VB-Audio Virtual Cable)",
-                "hostapi": 0,
-                "max_input_channels": 0,
-                "max_output_channels": 2,
-            },
-            {
-                "id": 4,
-                "name": "CABLE Input (MME)",
-                "hostapi": 1,
-                "max_input_channels": 0,
-                "max_output_channels": 2,
-            },
-            {
-                "id": 5,
-                "name": "CABLE-A Input (VB-Audio Cable A)",
-                "hostapi": 0,
-                "max_input_channels": 0,
-                "max_output_channels": 2,
-            },
-            {
-                "id": 6,
-                "name": "CABLE-A Output (VB-Audio Cable A)",
-                "hostapi": 0,
-                "max_input_channels": 2,
-                "max_output_channels": 0,
-            },
-            {
-                "id": 7,
-                "name": "CABLE Output (VB-Audio Virtual Cable)",
-                "hostapi": 0,
-                "max_input_channels": 2,
-                "max_output_channels": 0,
-            },
-        ],
+def device(id, name, *, inputs=0, outputs=0, api=WASAPI, **metadata):
+    return Device.from_info(
+        api,
+        dict(
+            id=id,
+            name=name,
+            max_input_channels=inputs,
+            max_output_channels=outputs,
+            default_samplerate=48000.0,
+            **metadata,
+        ),
     )
 
 
-def _setup(monkeypatch, inventory):
-    monkeypatch.setattr(config.platform, "system", lambda: "Windows")
-    monkeypatch.setattr(config, "query_audio_inventory", lambda: inventory)
-    monkeypatch.setattr(device_selection, "query_audio_inventory", lambda: inventory)
-    monkeypatch.setattr(
-        device_selection,
-        "scan_device_probes",
-        lambda *args, **kwargs: pytest.fail("Unrelated audio devices were probed"),
+MIC = device(1, "Microphone (USB)", inputs=1)
+SPEAKERS = device(2, "Unrelated Headset", outputs=2)
+PLAYBACK = device(3, "CABLE Input (VB-Audio Virtual Cable)", outputs=2)
+MME = device(4, "CABLE Input (MME)", outputs=2, api="Windows MME")
+A_IN = device(5, "CABLE-A Input (VB-Audio Cable A)", outputs=2)
+A_OUT = device(6, "CABLE-A Output (VB-Audio Cable A)", inputs=2)
+CAPTURE = device(7, "CABLE Output (VB-Audio Virtual Cable)", inputs=2)
+
+
+def devices(*more):
+    return AudioInventory([MIC, SPEAKERS, MME, *more], [WASAPI, "Windows MME"])
+
+
+def route(snapshot, mic=1, output=None, source=None):
+    args = SimpleNamespace(
+        model="dpdfnet8_48khz_hr",
+        realtime="off",
+        input=mic,
+        output=output,
+        source=source,
+        latency="high",
     )
-    monkeypatch.setattr(
-        config,
-        "iter_auto_block_sizes",
-        lambda **kwargs: [(480, 10.0)],
-    )
+    return config.open_route(args, snapshot)
 
 
-def _args(output=None):
-    return SimpleNamespace(
-        model="dpdfnet8_48khz_hr", input=1, output=output, latency="high"
-    )
+@pytest.fixture
+def attempts(monkeypatch):
+    calls = []
 
-
-def test_windows_desktop_tries_only_matching_cables_until_one_opens(monkeypatch):
-    _setup(monkeypatch, _inventory())
-    attempted = []
-
-    def negotiate(**kwargs):
-        attempted.append(kwargs["output_device_id"])
-        if kwargs["output_device_id"] == 3:
+    def probe(mic, playback, rate, latency, realtime):
+        assert mic.id == 1 and playback.id in (
+            3,
+            5,
+            11,
+        ), "Unrelated audio device was probed"
+        assert (rate, latency) == (48000, "high")
+        calls.append(playback.id)
+        if playback.id == 3:
             raise RuntimeError("Unavailable output")
-        return (1, 2)
+        return object(), 960, 1, 2
 
-    monkeypatch.setattr(config, "negotiate_full_duplex_channels", negotiate)
-    route = config.build_run_config(_args())
-    assert attempted == [3, 5]
-    assert route.input_device_id == 1
-    assert route.output_device_id == 5
-    assert route.output_was_auto_selected
-    assert route.app_microphone_name == "CABLE-A Output (VB-Audio Cable A)"
+    monkeypatch.setattr(config, "open_stream", probe)
+    return calls
 
 
-def test_windows_never_selects_cable_without_its_matching_capture(monkeypatch):
-    existing = _inventory()
-    inventory = AudioInventory(
-        devices=[item for item in existing.devices if item["id"] != 6],
-        hostapi_names=existing.hostapi_names,
-    )
-    _setup(monkeypatch, inventory)
-    attempted = []
+def test_windows_desktop_tries_only_matching_cables_until_one_opens(attempts):
+    result = route(devices(PLAYBACK, A_IN, A_OUT, CAPTURE), mic=None, source=MIC.key)
+    assert attempts == [3, 5]
+    assert (result.microphone.id, result.playback.id) == (1, 5)
+    assert result.app_microphone_name == A_OUT.name
 
-    def negotiate(**kwargs):
-        attempted.append(kwargs["output_device_id"])
-        if kwargs["output_device_id"] == 3:
-            raise RuntimeError("Unavailable output")
-        return (1, 2)
 
-    monkeypatch.setattr(config, "negotiate_full_duplex_channels", negotiate)
+def test_windows_never_selects_cable_without_its_matching_capture(attempts):
     with pytest.raises(RuntimeError, match="capture endpoint matching"):
-        config.build_run_config(_args())
-    # B's render is openable, but must not be used without B's capture.
-    assert attempted == [3]
+        route(devices(PLAYBACK, A_IN, CAPTURE))
+    assert attempts == [3]
 
 
-def test_windows_desktop_reports_missing_wasapi_cable(monkeypatch):
-    existing = _inventory()
-    inventory = AudioInventory(
-        devices=[item for item in existing.devices if item["id"] not in (3, 5)],
-        hostapi_names=existing.hostapi_names,
-    )
-    _setup(monkeypatch, inventory)
+def test_windows_desktop_reports_missing_wasapi_cable(attempts):
     with pytest.raises(ValueError, match="No VB-CABLE render endpoint"):
-        config.build_run_config(_args())
+        route(devices(CAPTURE))
+    assert not attempts
 
 
-def test_windows_explicit_output_is_not_reselected(monkeypatch):
-    _setup(monkeypatch, _inventory())
-    attempts = []
-
-    def negotiate(**kwargs):
-        attempts.append(kwargs["output_device_id"])
-        return (1, 2)
-
-    monkeypatch.setattr(config, "negotiate_full_duplex_channels", negotiate)
-    route = config.build_run_config(_args(output=5))
+@pytest.mark.parametrize("input_id", [1, None])
+def test_windows_explicit_output_is_not_reselected(attempts, input_id):
+    result = route(devices(PLAYBACK, CAPTURE, A_IN, A_OUT), mic=input_id, output=5)
     assert attempts == [5]
-    assert route.output_device_id == 5
-    assert not route.output_was_auto_selected
-    assert route.app_microphone_name == "CABLE-A Output (VB-Audio Cable A)"
+    assert result.playback.id == 5
+    assert result.app_microphone_name == A_OUT.name
 
 
-def test_windows_explicit_output_requires_its_own_capture(monkeypatch):
-    existing = _inventory()
-    inventory = AudioInventory(
-        devices=[item for item in existing.devices if item["id"] != 6],
-        hostapi_names=existing.hostapi_names,
-    )
-    _setup(monkeypatch, inventory)
+def test_windows_explicit_output_requires_its_own_capture(attempts):
     with pytest.raises(ValueError, match="capture endpoint matching"):
-        config.build_run_config(_args(output=5))
+        route(devices(PLAYBACK, CAPTURE, A_IN), output=5)
+    assert not attempts
 
 
-@pytest.mark.parametrize("letter", ["A", "B", "C", "D"])
+@pytest.mark.parametrize(
+    "output,reason", [(2, "not the VB-CABLE"), (4, "WASAPI"), (17, "not available")]
+)
+def test_invalid_pin_never_falls_back(attempts, output, reason):
+    with pytest.raises(ValueError, match=reason):
+        route(devices(A_IN, A_OUT), output=output)
+    assert not attempts
+
+
+@pytest.mark.parametrize("letter", "ABCD")
 def test_real_vb_cable_families_are_recognized(letter):
-    from dpdfnet_mic_bridge.audio.tags import infer_device_tags, vb_cable_family
-
-    render = f"CABLE-{letter} Input (VB-Audio Cable {letter})"
-    capture = f"CABLE-{letter} Output (VB-Audio Cable {letter})"
-    assert "vb-cable-playback" in infer_device_tags(render)
-    assert "vb-cable-recording" in infer_device_tags(capture)
-    assert vb_cable_family(render, "input") == letter.casefold()
-    assert vb_cable_family(capture, "output") == letter.casefold()
+    render = device(3, f"CABLE-{letter} Input (VB-Audio Cable {letter})", outputs=2)
+    capture = device(7, f"CABLE-{letter} Output (VB-Audio Cable {letter})", inputs=2)
+    assert render.playback == capture.recording == letter.casefold()
+    assert render.recording is capture.playback is None
+    assert devices(render, capture).pairs == {3: capture.name}
 
 
-def test_renamed_capture_is_accepted_for_unique_cable_family(monkeypatch):
-    existing = _inventory()
-    inventory = AudioInventory(
-        devices=[
-            {**item, "name": "CABLE Output (Voice Chat)"} if item["id"] == 7 else item
-            for item in existing.devices
-            if item["id"] not in (5, 6)
-        ],
-        hostapi_names=existing.hostapi_names,
-    )
-    _setup(monkeypatch, inventory)
-    monkeypatch.setattr(
-        config, "negotiate_full_duplex_channels", lambda **kwargs: (1, 2)
-    )
-    route = config.build_run_config(_args())
-    assert route.output_device_id == 3
-    assert route.app_microphone_name == "CABLE Output (Voice Chat)"
+@pytest.mark.parametrize("automatic", [True, False])
+@pytest.mark.parametrize("renamed", [True, False])
+def test_renamed_cable_and_automatic_selection(monkeypatch, automatic, renamed):
+    if renamed:
+        meta = dict(
+            manufacturer="VB-Audio Software",
+            device_description=VIRTUAL,
+            container_id="one",
+        )
+        render = device(3, "Studio Playback", outputs=2, **meta)
+        capture = device(7, "Conference Capture", inputs=2, **meta)
+    else:
+        render = PLAYBACK
+        capture = device(7, "CABLE Output (Voice Chat)", inputs=2)
+    monkeypatch.setattr(config, "open_stream", lambda *_: (object(), 960, 1, 2))
+    result = route(devices(render, capture), mic=None if automatic else 1)
+    assert (result.microphone.id, result.playback.id) == (1, 3)
+    assert result.app_microphone_name == capture.name
+    assert render.playback == ""
 
 
-def test_ambiguous_renamed_cable_capture_is_rejected(monkeypatch):
-    existing = _inventory()
-    inventory = AudioInventory(
-        devices=[
-            {**item, "name": "CABLE Output (Voice Chat)"} if item["id"] == 7 else item
-            for item in existing.devices
-            if item["id"] not in (5, 6)
-        ]
-        + [
-            {
-                "id": 8,
-                "name": "CABLE Input (VB-Audio Another Cable)",
-                "hostapi": 0,
-                "max_input_channels": 0,
-                "max_output_channels": 2,
-            }
-        ],
-        hostapi_names=existing.hostapi_names,
-    )
-    _setup(monkeypatch, inventory)
+@pytest.mark.parametrize(
+    "duplicate", [PLAYBACK.name, "CABLE Input (VB-Audio Another Cable)"]
+)
+def test_ambiguous_playback_names_rejected_without_identity(attempts, duplicate):
+    capture = device(7, "CABLE Output (Voice Chat)", inputs=2)
     with pytest.raises(RuntimeError, match="ambiguous"):
-        config.build_run_config(_args())
-
-
-def test_fully_renamed_windows_cable_uses_driver_metadata(monkeypatch):
-    existing = _inventory()
-    inventory = AudioInventory(
-        devices=[
-            (
-                {
-                    **item,
-                    "name": (
-                        "Studio Playback" if item["id"] == 3 else "Conference Capture"
-                    ),
-                    "manufacturer": "VB-Audio Software",
-                    "device_description": "VB-Audio Virtual Cable",
-                    "container_id": "virtual-cable-1",
-                }
-                if item["id"] in (3, 7)
-                else item
-            )
-            for item in existing.devices
-            if item["id"] not in (5, 6)
-        ],
-        hostapi_names=existing.hostapi_names,
-    )
-    _setup(monkeypatch, inventory)
-    monkeypatch.setattr(config, "negotiate_full_duplex_channels", lambda **kw: (1, 2))
-    route = config.build_run_config(_args())
-    assert (route.output_device_id, route.app_microphone_name) == (
-        3,
-        "Conference Capture",
-    )
-    from dpdfnet_mic_bridge.audio.tags import infer_device_tags
-
-    assert "vb-cable-playback" in infer_device_tags(inventory.devices[2])
-
-
-def test_duplicate_playback_names_are_rejected_without_identity(monkeypatch):
-    existing = _inventory()
-    inventory = AudioInventory(
-        devices=[item for item in existing.devices if item["id"] not in (5, 6)]
-        + [
-            {
-                "id": 8,
-                "name": "CABLE Input (VB-Audio Virtual Cable)",
-                "hostapi": 0,
-                "max_input_channels": 0,
-                "max_output_channels": 2,
-            }
-        ],
-        hostapi_names=existing.hostapi_names,
-    )
-    _setup(monkeypatch, inventory)
-    with pytest.raises(RuntimeError, match="ambiguous"):
-        config.build_run_config(_args())
+        route(devices(PLAYBACK, capture, device(8, duplicate, outputs=2)))
+    assert not attempts
 
 
 def test_duplicate_playback_names_can_use_distinct_container_identity(monkeypatch):
-    existing = _inventory()
-    inventory = AudioInventory(
-        devices=[
-            {**item, "container_id": "one"} if item["id"] in (3, 7) else item
-            for item in existing.devices
-            if item["id"] not in (5, 6)
-        ]
-        + [
-            {
-                "id": 8,
-                "name": "CABLE Input (VB-Audio Virtual Cable)",
-                "hostapi": 0,
-                "max_input_channels": 0,
-                "max_output_channels": 2,
-                "container_id": "two",
-            }
-        ],
-        hostapi_names=existing.hostapi_names,
+    snapshot = devices(
+        device(3, PLAYBACK.name, outputs=2, container_id="one"),
+        device(7, CAPTURE.name, inputs=2, container_id="one"),
+        device(8, PLAYBACK.name, outputs=2, container_id="two"),
     )
-    _setup(monkeypatch, inventory)
-    monkeypatch.setattr(config, "negotiate_full_duplex_channels", lambda **kw: (1, 2))
-    route = config.build_run_config(_args())
-    assert route.output_device_id == 3
-    assert route.app_microphone_name == "CABLE Output (VB-Audio Virtual Cable)"
+    assert snapshot.pairs == {3: CAPTURE.name}
+    monkeypatch.setattr(config, "open_stream", lambda *_: (object(), 960, 1, 2))
+    result = route(snapshot)
+    assert result.playback.id == 3
+    assert result.app_microphone_name == CAPTURE.name
 
 
-def test_conflicting_native_container_ids_reject_single_cable_pair(monkeypatch):
-    original = _inventory()
-    inventory = AudioInventory(
-        devices=[
-            (
-                {
-                    **item,
-                    "name": (
-                        "Studio Playback" if item["id"] == 3 else "Conference Capture"
-                    ),
-                    "device_description": "VB-Audio Virtual Cable",
-                    "manufacturer": "VB-Audio Software",
-                    "container_id": (
-                        "render-driver" if item["id"] == 3 else "other-driver"
-                    ),
-                }
-                if item["id"] in (3, 7)
-                else item
-            )
-            for item in original.devices
-            if item["id"] not in (5, 6)
-        ],
-        hostapi_names=original.hostapi_names,
+def test_conflicting_native_container_ids_reject_single_cable_pair(attempts):
+    render = device(
+        3,
+        "Studio Playback",
+        outputs=2,
+        device_description=VIRTUAL,
+        container_id="driver",
     )
-    _setup(monkeypatch, inventory)
+    capture = device(
+        7,
+        "Conference Capture",
+        inputs=2,
+        device_description=VIRTUAL,
+        container_id="other",
+    )
     with pytest.raises(ValueError, match="missing or ambiguous"):
-        config.build_run_config(_args(output=3))
+        route(devices(render, capture), output=3)
+    assert not attempts
 
 
-def test_driver_family_rejects_conflicting_renamed_capture_label(monkeypatch):
-    from dpdfnet_mic_bridge.audio.tags import vb_cable_family
-
-    original = _inventory()
-    inventory = AudioInventory(
-        devices=[
-            (
-                {
-                    **item,
-                    "device_description": (
-                        "VB-Audio Cable A" if item["id"] == 5 else "VB-Audio Cable B"
-                    ),
-                    "name": (
-                        "CABLE-A Output (renamed)" if item["id"] == 6 else item["name"]
-                    ),
-                }
-                if item["id"] in (5, 6)
-                else item
-            )
-            for item in original.devices
-            if item["id"] not in (3, 7)
-        ],
-        hostapi_names=original.hostapi_names,
+def test_driver_family_rejects_conflicting_renamed_capture_label(attempts):
+    render = device(5, A_IN.name, outputs=2, device_description="VB-Audio Cable A")
+    capture = device(
+        6, "CABLE-A Output (renamed)", inputs=2, device_description="VB-Audio Cable B"
     )
-    _setup(monkeypatch, inventory)
-    capture = next(item for item in inventory.devices if item["id"] == 6)
-    assert vb_cable_family(capture, "output") is None
+    assert capture.recording is None
     with pytest.raises(ValueError, match="missing or ambiguous"):
-        config.build_run_config(_args(output=5))
+        route(devices(render, capture), output=5)
+    assert not attempts
 
 
-def test_cli_automatic_output_identifies_fully_renamed_cable(monkeypatch):
-    from dpdfnet_mic_bridge.audio import probing
-
-    scan_probes = device_selection.scan_device_probes
-    inventory = AudioInventory(
-        devices=[
-            {
-                "id": 1,
-                "name": "Microphone (USB)",
-                "hostapi": 0,
-                "max_input_channels": 1,
-                "max_output_channels": 0,
-                "default_samplerate": 48000.0,
-            },
-            {
-                "id": 2,
-                "name": "Studio Playback",
-                "hostapi": 0,
-                "max_input_channels": 0,
-                "max_output_channels": 2,
-                "default_samplerate": 48000.0,
-                "manufacturer": "VB-Audio Software",
-                "device_description": "VB-Audio Virtual Cable",
-                "container_id": "cable-1",
-            },
-            {
-                "id": 3,
-                "name": "Conference Capture",
-                "hostapi": 0,
-                "max_input_channels": 2,
-                "max_output_channels": 0,
-                "default_samplerate": 48000.0,
-                "manufacturer": "VB-Audio Software",
-                "device_description": "VB-Audio Virtual Cable",
-                "container_id": "cable-1",
-            },
-        ],
-        hostapi_names=["Windows WASAPI"],
-    )
-    _setup(monkeypatch, inventory)
-    monkeypatch.setattr(device_selection, "scan_device_probes", scan_probes)
-    monkeypatch.setattr(probing, "probe_device_channels", lambda **kw: (1, ()))
-    monkeypatch.setattr(config, "negotiate_full_duplex_channels", lambda **kw: (1, 2))
-    route = config.build_run_config(
-        SimpleNamespace(
-            model="dpdfnet8_48khz_hr", input=None, output=None, latency="high"
+@pytest.mark.parametrize(
+    "render,capture,ready",
+    [
+        (A_IN, A_OUT, True),
+        (A_IN, device(6, "CABLE-B Output (VB-Audio Cable B)", inputs=2), False),
+        (
+            device(
+                3,
+                "Studio Playback",
+                outputs=2,
+                device_description=VIRTUAL,
+                container_id="same",
+            ),
+            device(
+                7,
+                "Conference Capture",
+                inputs=2,
+                device_description=VIRTUAL,
+                container_id="same",
+            ),
+            True,
         ),
+    ],
+)
+def test_desktop_discovery_uses_same_pairs_as_stream(
+    monkeypatch, render, capture, ready
+):
+    monkeypatch.setattr("platform.system", lambda: "Windows")
+    monkeypatch.setattr(
+        inventory, "query_audio_inventory", lambda: devices(render, capture)
     )
-    assert (route.input_device_id, route.output_device_id) == (1, 2)
-    assert route.app_microphone_name == "Conference Capture"
-    assert route.input_was_auto_selected and route.output_was_auto_selected
+    assert desktop_process.desktop_inventory() == {
+        "microphones": [{"key": MIC.key, "name": MIC.name}],
+        "driver_ready": ready,
+    }
 
 
 def test_bundled_windows_driver_pairs_standard_pin_even_when_named_speakers(
-    monkeypatch,
+    monkeypatch, attempts
 ):
-    from dpdfnet_mic_bridge import desktop_process
-    from dpdfnet_mic_bridge.audio import inventory as inventory_module
-    from dpdfnet_mic_bridge.audio.tags import infer_device_tags
-
-    # Standard VB-CABLE 3.3.1.7 reports two playback pins in one container.
-    # Neither the shared container nor the localized "Speakers" label proves
-    # which pin is the bridge output.
+    # Both playback pins of VB-CABLE 3.3.1.7 share a container.
     speaker = "{DFF21CE1-F70F-11D0-B917-00A0C9223196}"
     line = "{DFF21FE3-F70F-11D0-B917-00A0C9223196}"
-    cable = {
-        "hostapi": 0,
-        "matching_device_id": "VBAudioVACWDM",
-        "container_id": "00000000-0000-0000-ffff-ffffffffffff",
-        "max_input_channels": 0,
-        "max_output_channels": 2,
-    }
-    devices = [
-        {**_inventory().devices[0], "stable_id": "usb"},
-        {
-            **cable,
-            "id": 2,
-            "name": "Speakers (USB)",
-            "matching_device_id": "USB\\Class_01",
-            "jack_subtype": speaker,
-        },
-        {
-            **cable,
-            "id": 10,
-            "name": "CABLE In 16 Ch (VB-Audio Virtual Cable)",
-            "jack_subtype": line,
-        },
-        {
-            **cable,
-            "id": 11,
-            "name": "Speakers (VB-Audio Virtual Cable)",
-            "device_description": "Speakers",
-            "jack_subtype": speaker,
-        },
-        {
-            **cable,
-            "id": 12,
-            "name": "CABLE Output (VB-Audio Virtual Cable)",
-            "jack_subtype": line,
-            "max_input_channels": 2,
-            "max_output_channels": 0,
-        },
-    ]
-    inventory = AudioInventory(hostapi_names=["Windows WASAPI"], devices=devices)
-    _setup(monkeypatch, inventory)
-    monkeypatch.setattr(inventory_module, "query_audio_inventory", lambda: inventory)
+    cable = dict(
+        matching_device_id="VBAudioVACWDM",
+        container_id="00000000-0000-0000-ffff-ffffffffffff",
+    )
+    physical = device(
+        9,
+        "Speakers (USB)",
+        outputs=2,
+        matching_device_id="USB\\Class_01",
+        jack_subtype=speaker,
+    )
+    extra = device(
+        10,
+        "CABLE In 16 Ch (VB-Audio Virtual Cable)",
+        outputs=2,
+        jack_subtype=line,
+        **cable,
+    )
+    render = device(
+        11,
+        "Speakers (VB-Audio Virtual Cable)",
+        outputs=2,
+        device_description="Speakers",
+        jack_subtype=speaker,
+        **cable,
+    )
+    capture = device(12, CAPTURE.name, inputs=2, jack_subtype=line, **cable)
+
+    monkeypatch.setattr("platform.system", lambda: "Windows")
+    pins = [physical, extra, render, capture]
+    monkeypatch.setattr(inventory, "query_audio_inventory", lambda: devices(*pins))
     assert desktop_process.desktop_inventory() == {
         "driver_ready": True,
-        "microphones": [{"key": "usb", "name": "Microphone (USB)"}],
+        "microphones": [{"key": MIC.key, "name": MIC.name}],
     }
-    assert "vb-cable-playback" not in infer_device_tags(devices[1])
-    assert "vb-cable-playback" not in infer_device_tags(devices[2])
-
-    def negotiate(**kwargs):
-        assert kwargs["output_device_id"] == 11
-        return (1, 2)
-
-    monkeypatch.setattr(config, "negotiate_full_duplex_channels", negotiate)
-    route = config.build_run_config(_args())
-    assert route.output_device_id == 11
-    assert route.app_microphone_name == devices[4]["name"]
-
-    devices.pop(3)
+    assert physical.playback is extra.playback is None
+    result = route(devices(*pins))
+    assert attempts == [11]
+    assert result.playback.id == 11
+    assert result.app_microphone_name == capture.name
+    pins.remove(render)
     assert not desktop_process.desktop_inventory()["driver_ready"]
     with pytest.raises(ValueError, match="No VB-CABLE render endpoint"):
-        config.build_run_config(_args())
+        route(devices(*pins))
+
+
+def test_key_survives_id_changes_but_not_ambiguous_devices(monkeypatch):
+    monkeypatch.setattr(config, "open_stream", lambda *_: (object(), 960, 1, 2))
+    other = device(21, MIC.name, inputs=1)
+    moved = AudioInventory([other, PLAYBACK, CAPTURE], [WASAPI])
+    assert route(moved, mic=None, source=MIC.key).microphone.id == 21
+    with pytest.raises(RuntimeError, match="microphone changed"):
+        route(devices(other, PLAYBACK, CAPTURE), mic=None, source=MIC.key)
+
+
+def test_probe_order_and_channel_fallback(monkeypatch):
+    import dpdfnet_mic_bridge
+
+    attempts = []
+    opened = object()
+
+    def check(*params):
+        attempts.append(params)
+        if params[2:4] != (2, 1) or params[5] < 1440:
+            raise RuntimeError("unsupported")
+        return opened
+
+    monkeypatch.setattr(
+        dpdfnet_mic_bridge,
+        "_native_audio",
+        SimpleNamespace(AudioEngine=check),
+        raising=False,
+    )
+    mic = device(9, "Mic", inputs=2)
+    result = route(devices(mic, A_IN, A_OUT), mic=9, output=5)
+    assert result.engine is opened
+    assert (result.block_size, result.input_channels, result.output_channels) == (
+        1440,
+        2,
+        1,
+    )
+    assert attempts == [
+        (9, 5, i, o, 48000, b, "high", False)
+        for b in (960, 1440)
+        for i in (1, 2)
+        for o in (2, 1)
+    ]
