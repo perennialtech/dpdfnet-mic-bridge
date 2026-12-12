@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import platform
 
 from ..audio.hostapi import LIST_DEVICE_HOSTAPI_CHOICES
 from ..bridge.types import DEFAULT_LATENCY
@@ -16,6 +17,7 @@ from ..realtime_env.types import (
 
 
 def build_parser() -> argparse.ArgumentParser:
+    windows = platform.system() == "Windows"
     parser = argparse.ArgumentParser(
         description=(
             "Reduce microphone background noise with DPDFNet.\n"
@@ -42,29 +44,31 @@ def build_parser() -> argparse.ArgumentParser:
         help="list microphones and audio devices",
         formatter_class=argparse.RawTextHelpFormatter,
         description=(
-            "List microphone sources: PulseAudio on Linux, WASAPI on Windows.\n"
-            "Use --all-apis for the advanced PortAudio inventory."
+            "List WASAPI devices. Use --all-apis for the full PortAudio inventory."
+            if windows
+            else "List microphones in your PulseAudio or PipeWire-Pulse session."
         ),
     )
-    list_parser.add_argument(
-        "--model",
-        type=str,
-        choices=sorted(MODEL_SAMPLE_RATES),
-        default=DEFAULT_MODEL,
-        help=f"model whose native sample rate will be probed (default: {DEFAULT_MODEL})",
-    )
-    list_parser.add_argument(
-        "--hostapi",
-        type=str,
-        choices=LIST_DEVICE_HOSTAPI_CHOICES,
-        default=None,
-        help="host API filter",
-    )
-    list_parser.add_argument(
-        "--all-apis",
-        action="store_true",
-        help="show every PortAudio host API",
-    )
+    if windows:
+        list_parser.add_argument(
+            "--model",
+            type=str,
+            choices=sorted(MODEL_SAMPLE_RATES),
+            default=DEFAULT_MODEL,
+            help=f"model whose native sample rate will be probed (default: {DEFAULT_MODEL})",
+        )
+        list_parser.add_argument(
+            "--hostapi",
+            type=str,
+            choices=LIST_DEVICE_HOSTAPI_CHOICES,
+            default=None,
+            help="host API filter",
+        )
+        list_parser.add_argument(
+            "--all-apis",
+            action="store_true",
+            help="show every PortAudio host API",
+        )
 
     run_parser = subparsers.add_parser(
         "run",
@@ -72,26 +76,29 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawTextHelpFormatter,
         description="Stream processed microphone audio to a virtual microphone.",
     )
-    run_parser.add_argument(
+    inputs = run_parser.add_mutually_exclusive_group()
+    inputs.add_argument(
         "--input",
         type=int,
-        required=False,
-        help="microphone ID from devices (PulseAudio source on Linux, WASAPI device on Windows)",
-    )
-    run_parser.add_argument(
-        "--source",
-        type=str,
-        help="Linux PulseAudio source name (advanced alternative to --input)",
-    )
-    run_parser.add_argument(
-        "--output",
-        type=int,
-        required=False,
         help=(
-            "numeric output device ID\n"
-            "Windows: VB-CABLE 'CABLE Input'. Linux: opt into an advanced manual PortAudio route."
+            "WASAPI microphone ID from devices"
+            if windows
+            else "PulseAudio source ID from devices"
         ),
     )
+    if windows:
+        run_parser.add_argument(
+            "--output", type=int, help="WASAPI playback ID for VB-CABLE (CABLE Input)"
+        )
+        run_parser.add_argument(
+            "--latency",
+            type=str,
+            choices=("low", "high"),
+            default=DEFAULT_LATENCY,
+            help=f"native PortAudio latency hint (default: {DEFAULT_LATENCY})",
+        )
+    else:
+        inputs.add_argument("--source", help="PulseAudio source name")
     run_parser.add_argument(
         "--model",
         type=str,
@@ -100,18 +107,11 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"DPDFNet model to use (default: {DEFAULT_MODEL})",
     )
     run_parser.add_argument(
-        "--latency",
-        type=str,
-        choices=("low", "high"),
-        default=DEFAULT_LATENCY,
-        help=f"native PortAudio latency hint (default: {DEFAULT_LATENCY})",
-    )
-    run_parser.add_argument(
         "--realtime",
         type=str,
         choices=REALTIME_MODE_CHOICES,
         default="off",
-        help="OS realtime tuning mode (default: off; auto/strict may change session-wide settings)",
+        help="OS realtime tuning mode (default: off)",
     )
     run_parser.add_argument(
         "--verbose",
@@ -137,26 +137,27 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawTextHelpFormatter,
     )
     status_parser.add_argument("--json", action="store_true", help="print JSON")
-    status_parser.add_argument(
-        "--model",
-        type=str,
-        choices=sorted(MODEL_SAMPLE_RATES),
-        default=DEFAULT_MODEL,
-        help=f"model whose native sample rate will be probed (default: {DEFAULT_MODEL})",
-    )
-    status_parser.add_argument(
-        "--input", type=int, required=False, help="numeric input device ID"
-    )
-    status_parser.add_argument(
-        "--output", type=int, required=False, help="numeric output device ID"
-    )
-    status_parser.add_argument(
-        "--latency",
-        type=str,
-        choices=("low", "high"),
-        default=DEFAULT_LATENCY,
-        help=f"native PortAudio latency hint (default: {DEFAULT_LATENCY})",
-    )
+    if windows:
+        status_parser.add_argument(
+            "--model",
+            type=str,
+            choices=sorted(MODEL_SAMPLE_RATES),
+            default=DEFAULT_MODEL,
+            help=f"model whose native sample rate will be probed (default: {DEFAULT_MODEL})",
+        )
+        status_parser.add_argument(
+            "--input", type=int, required=False, help="numeric input device ID"
+        )
+        status_parser.add_argument(
+            "--output", type=int, required=False, help="numeric output device ID"
+        )
+        status_parser.add_argument(
+            "--latency",
+            type=str,
+            choices=("low", "high"),
+            default=DEFAULT_LATENCY,
+            help=f"native PortAudio latency hint (default: {DEFAULT_LATENCY})",
+        )
 
     apply_parser = realtime_subparsers.add_parser(
         "apply",

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import platform
 from collections.abc import Callable
 
 from ..audio.hostapi import hostapi_filter_key_for_name
@@ -114,22 +113,9 @@ def _build_no_auto_output_handoff(
             + list_devices_handoff("pin matching IDs.")
         )
 
-    system = platform.system()
-
-    if system == "Windows":
-        return (
-            "No bridge output found. Auto mode only picks VB-CABLE-style playback endpoints, not speakers/headphones.\n"
-            + list_devices_handoff("pin --output, or pin both IDs.")
-        )
-
-    if system == "Linux":
-        return (
-            "No bridge output found. Auto mode only picks virtual mic targets, not speakers/headphones or monitor/source endpoints.\n"
-            + list_devices_handoff("pin --output, or pin both IDs.")
-        )
-
-    return "No bridge output found.\n" + list_devices_handoff(
-        "pin --output, or pin both IDs."
+    return (
+        "No VB-CABLE playback endpoint found. Check Windows sound settings.\n"
+        + list_devices_handoff("pin --output, or pin both IDs.")
     )
 
 

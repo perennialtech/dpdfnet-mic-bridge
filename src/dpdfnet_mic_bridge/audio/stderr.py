@@ -12,7 +12,7 @@ def silence_native_stderr():
     """
     Hide noisy native diagnostics.
 
-    ALSA/PortAudio can write directly to fd 2 while native check calls try
+    PortAudio can write directly to fd 2 while native check calls try
     devices that are expected to fail or during PortAudio initialization. The
     Python exception is still captured and shown in the normal UI; the raw native
     spam is not useful.

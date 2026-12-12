@@ -22,40 +22,6 @@ pub(crate) fn thread_realtime_status_name(status: u8) -> &'static str {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(crate) fn configure_current_audio_thread(priority: i32) -> ThreadRealtimeResult {
-    if !(1..=99).contains(&priority) {
-        return ThreadRealtimeResult {
-            status: THREAD_RT_FAILED,
-            error_code: libc::EINVAL,
-        };
-    }
-
-    let mut param = libc::sched_param {
-        sched_priority: priority,
-    };
-
-    let rc = unsafe {
-        libc::pthread_setschedparam(
-            libc::pthread_self(),
-            libc::SCHED_FIFO,
-            &mut param,
-        )
-    };
-
-    if rc == 0 {
-        ThreadRealtimeResult {
-            status: THREAD_RT_CONFIGURED,
-            error_code: 0,
-        }
-    } else {
-        ThreadRealtimeResult {
-            status: THREAD_RT_FAILED,
-            error_code: rc,
-        }
-    }
-}
-
 #[cfg(windows)]
 pub(crate) fn configure_current_audio_thread(_priority: i32) -> ThreadRealtimeResult {
     use windows_sys::Win32::Foundation::{GetLastError, HANDLE};
@@ -103,7 +69,7 @@ pub(crate) fn configure_current_audio_thread(_priority: i32) -> ThreadRealtimeRe
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(windows))]
 pub(crate) fn configure_current_audio_thread(_priority: i32) -> ThreadRealtimeResult {
     ThreadRealtimeResult {
         status: THREAD_RT_UNSUPPORTED,

@@ -17,7 +17,7 @@ import dpdfnet_mic_bridge
 import dpdfnet_mic_bridge.app
 import dpdfnet_mic_bridge.realtime_env.cli
 import dpdfnet_mic_bridge.realtime_env.runtime
-import dpdfnet_mic_bridge.realtime_env.backend_latency
+import dpdfnet_mic_bridge.bridge.runner
 assert 'dpdfnet_mic_bridge.realtime_env.linux' not in sys.modules
 """
     subprocess.run([sys.executable, "-c", code], check=True)
@@ -342,3 +342,53 @@ def test_windows_control_pipe_stops_on_request_or_eof(monkeypatch, request_stop)
         else:
             parent.close()
         assert stop.wait(2)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["run", "--input", "1", "--output", "2"],
+        ["--output=2"],
+        ["run", "--latency", "low"],
+        ["devices", "--all-apis"],
+        ["--hostapi=alsa"],
+        ["realtime", "status", "--input", "1", "--output", "2"],
+    ],
+)
+def test_linux_rejects_native_options_before_touching_audio(monkeypatch, argv, capsys):
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
+
+
+def test_linux_devices_and_run_share_source_ids(monkeypatch, capsys):
+    from dpdfnet_mic_bridge.audio import pulse
+    from dpdfnet_mic_bridge.bridge import pulse_runner
+
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    mic = {"index": 23, "name": "usb", "description": "USB mic"}
+    monkeypatch.setattr(pulse, "microphones", lambda: [mic])
+    assert main(["devices"]) == 0
+    assert "[23] USB mic" in capsys.readouterr().out
+
+    def stream(args, *events):
+        assert pulse.select_microphone(args.input, args.source) == mic
+        return 23
+
+    monkeypatch.setattr(pulse_runner, "run_pulse_bridge", stream)
+    assert main(["--input", "23"]) == 23
+    assert main(["run", "--source", "usb"]) == 23
+
+
+def test_windows_keeps_native_cli_options(monkeypatch):
+    monkeypatch.setattr("platform.system", lambda: "Windows")
+    parser = build_parser()
+    assert parser.parse_args(["devices", "--all-apis"]).all_apis
+    assert parser.parse_args(["devices", "--hostapi", "wasapi"]).hostapi == "wasapi"
+    for prefix in (["run"], ["realtime", "status"]):
+        args = parser.parse_args(
+            [*prefix, "--input", "1", "--output", "2", "--latency", "low"]
+        )
+        assert (args.input, args.output, args.latency) == (1, 2, "low")

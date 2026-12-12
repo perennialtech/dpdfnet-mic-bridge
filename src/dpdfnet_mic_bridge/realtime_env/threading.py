@@ -123,9 +123,6 @@ def configure_realtime_worker_thread(
 
     system = platform.system()
     if system == "Linux":
-        # action = linux.set_current_thread_realtime(request.linux_worker_rt_priority)
-        # return ThreadTuningResult(True, role, actions=(action,))
-
         return _skipped(
             role, "Linux Python worker RT disabled to prevent SCHED_FIFO CPU starvation"
         )

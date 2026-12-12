@@ -50,16 +50,27 @@ def desktop_inventory() -> dict:
         )
         == "wasapi"
     ]
-    driver_ready = any(
-        "vb-cable-playback" in infer_device_tags(item)
-        and windows_vbcable_capture_name(
+    print(f"Windows reported {len(devices)} WASAPI endpoints.", file=sys.stderr)
+    driver_ready = False
+    for item in devices:
+        direction = "Capture" if item["max_input_channels"] else "Playback"
+        print(
+            f"  {direction} {item['id']} · {item['name']} "
+            f"({item.get('default_samplerate', 0):g} Hz)",
+            file=sys.stderr,
+        )
+        if "vb-cable-playback" not in infer_device_tags(item):
+            continue
+        capture = windows_vbcable_capture_name(
             inventory=inventory,
             output_hostapi=hostapi_name_for_device(item, inventory.hostapi_names),
             output_device_id=int(item["id"]),
         )
-        is not None
-        for item in devices
-    )
+        if capture is not None:
+            driver_ready = True
+            print(f"    VB-CABLE feeds {capture}.", file=sys.stderr)
+        else:
+            print("    Missing or ambiguous VB-CABLE pair.", file=sys.stderr)
     inputs = [
         item
         for item in devices
@@ -153,6 +164,17 @@ def internal_command(argv: list[str]) -> int:
         print("Bundled model inference passed.", flush=True)
         return 0
     if argv == ["_desktop-inventory"]:
+        from importlib.metadata import PackageNotFoundError, version
+
+        try:
+            build = version("dpdfnet-mic-bridge")
+        except PackageNotFoundError:
+            build = "source build"
+        print(
+            f"DPDFNet Mic Bridge {build} · {platform.system()} "
+            f"{platform.release()} ({platform.version()})",
+            file=sys.stderr,
+        )
         print(json.dumps(desktop_inventory()), flush=True)
         return 0
     if argv[0] == "_desktop-cleanup":
@@ -239,9 +261,11 @@ def internal_command(argv: list[str]) -> int:
     sender = threading.Thread(target=forward_health, name="desktop-health", daemon=True)
     sender.start()
 
-    from .bridge.runner import run_bridge
-
     try:
+        if platform.system() == "Windows":
+            print("Loading the audio engine and NumPy…", file=sys.stderr, flush=True)
+        from .bridge.runner import run_bridge
+
         with redirect_stdout(sys.stderr):
             return run_bridge(
                 args,

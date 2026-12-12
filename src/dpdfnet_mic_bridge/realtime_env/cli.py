@@ -11,7 +11,6 @@ from . import windows
 if sys.platform == "linux":
     from . import linux
 from .formatting import print_human_status, print_json_result
-from .runtime import RealtimeRuntimeManager
 from .types import (
     AppliedAction,
     CheckResult,
@@ -24,9 +23,8 @@ from .types import (
 
 def _status_result(args: argparse.Namespace) -> RuntimeTuningResult:
     system = platform.system()
-    request = RuntimeTuningRequest(mode="auto", latency=getattr(args, "latency", None))
+    request = RuntimeTuningRequest(mode="auto")
     checks = []
-    actions = []
 
     if system == "Linux":
         checks.append(linux.check_nice_limit(request.linux_nice))
@@ -52,25 +50,12 @@ def _status_result(args: argparse.Namespace) -> RuntimeTuningResult:
             )
         )
 
-    if (
-        getattr(args, "input", None) is not None
-        and getattr(args, "output", None) is not None
-    ):
+    if system == "Windows" and args.input is not None and args.output is not None:
         from ..bridge.config import build_run_config
 
-        with RealtimeRuntimeManager(request) as manager:
-            config = build_run_config(
-                args,
-                realtime_manager=manager,
-                app_microphone_name=None,
-            )
-            route_result = manager.apply_route_tuning(config)
-            checks.extend(route_result.checks)
-            actions.extend(route_result.actions)
+        build_run_config(args)
 
-    return RuntimeTuningResult(
-        mode="auto", checks=tuple(checks), actions=tuple(actions)
-    )
+    return RuntimeTuningResult(mode="auto", checks=tuple(checks))
 
 
 def realtime_status_command(args: argparse.Namespace) -> int:

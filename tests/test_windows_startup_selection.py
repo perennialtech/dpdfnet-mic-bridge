@@ -75,7 +75,7 @@ def _setup(monkeypatch, inventory):
     monkeypatch.setattr(
         config,
         "iter_auto_block_sizes",
-        lambda **kwargs: [(480, 10.0, "automatic")],
+        lambda **kwargs: [(480, 10.0)],
     )
 
 
@@ -96,7 +96,7 @@ def test_windows_desktop_tries_only_matching_cables_until_one_opens(monkeypatch)
         return (1, 2)
 
     monkeypatch.setattr(config, "negotiate_full_duplex_channels", negotiate)
-    route = config.build_run_config(_args(), app_microphone_name=None)
+    route = config.build_run_config(_args())
     assert attempted == [3, 5]
     assert route.input_device_id == 1
     assert route.output_device_id == 5
@@ -121,7 +121,7 @@ def test_windows_never_selects_cable_without_its_matching_capture(monkeypatch):
 
     monkeypatch.setattr(config, "negotiate_full_duplex_channels", negotiate)
     with pytest.raises(RuntimeError, match="capture endpoint matching"):
-        config.build_run_config(_args(), app_microphone_name=None)
+        config.build_run_config(_args())
     # B's render is openable, but must not be used without B's capture.
     assert attempted == [3]
 
@@ -134,7 +134,7 @@ def test_windows_desktop_reports_missing_wasapi_cable(monkeypatch):
     )
     _setup(monkeypatch, inventory)
     with pytest.raises(ValueError, match="No VB-CABLE render endpoint"):
-        config.build_run_config(_args(), app_microphone_name=None)
+        config.build_run_config(_args())
 
 
 def test_windows_explicit_output_is_not_reselected(monkeypatch):
@@ -146,7 +146,7 @@ def test_windows_explicit_output_is_not_reselected(monkeypatch):
         return (1, 2)
 
     monkeypatch.setattr(config, "negotiate_full_duplex_channels", negotiate)
-    route = config.build_run_config(_args(output=5), app_microphone_name=None)
+    route = config.build_run_config(_args(output=5))
     assert attempts == [5]
     assert route.output_device_id == 5
     assert not route.output_was_auto_selected
@@ -161,7 +161,7 @@ def test_windows_explicit_output_requires_its_own_capture(monkeypatch):
     )
     _setup(monkeypatch, inventory)
     with pytest.raises(ValueError, match="capture endpoint matching"):
-        config.build_run_config(_args(output=5), app_microphone_name=None)
+        config.build_run_config(_args(output=5))
 
 
 @pytest.mark.parametrize("letter", ["A", "B", "C", "D"])
@@ -190,7 +190,7 @@ def test_renamed_capture_is_accepted_for_unique_cable_family(monkeypatch):
     monkeypatch.setattr(
         config, "negotiate_full_duplex_channels", lambda **kwargs: (1, 2)
     )
-    route = config.build_run_config(_args(), app_microphone_name=None)
+    route = config.build_run_config(_args())
     assert route.output_device_id == 3
     assert route.app_microphone_name == "CABLE Output (Voice Chat)"
 
@@ -216,7 +216,7 @@ def test_ambiguous_renamed_cable_capture_is_rejected(monkeypatch):
     )
     _setup(monkeypatch, inventory)
     with pytest.raises(RuntimeError, match="ambiguous"):
-        config.build_run_config(_args(), app_microphone_name=None)
+        config.build_run_config(_args())
 
 
 def test_fully_renamed_windows_cable_uses_driver_metadata(monkeypatch):
@@ -243,7 +243,7 @@ def test_fully_renamed_windows_cable_uses_driver_metadata(monkeypatch):
     )
     _setup(monkeypatch, inventory)
     monkeypatch.setattr(config, "negotiate_full_duplex_channels", lambda **kw: (1, 2))
-    route = config.build_run_config(_args(), app_microphone_name=None)
+    route = config.build_run_config(_args())
     assert (route.output_device_id, route.app_microphone_name) == (
         3,
         "Conference Capture",
@@ -270,7 +270,7 @@ def test_duplicate_playback_names_are_rejected_without_identity(monkeypatch):
     )
     _setup(monkeypatch, inventory)
     with pytest.raises(RuntimeError, match="ambiguous"):
-        config.build_run_config(_args(), app_microphone_name=None)
+        config.build_run_config(_args())
 
 
 def test_duplicate_playback_names_can_use_distinct_container_identity(monkeypatch):
@@ -295,7 +295,7 @@ def test_duplicate_playback_names_can_use_distinct_container_identity(monkeypatc
     )
     _setup(monkeypatch, inventory)
     monkeypatch.setattr(config, "negotiate_full_duplex_channels", lambda **kw: (1, 2))
-    route = config.build_run_config(_args(), app_microphone_name=None)
+    route = config.build_run_config(_args())
     assert route.output_device_id == 3
     assert route.app_microphone_name == "CABLE Output (VB-Audio Virtual Cable)"
 
@@ -326,7 +326,7 @@ def test_conflicting_native_container_ids_reject_single_cable_pair(monkeypatch):
     )
     _setup(monkeypatch, inventory)
     with pytest.raises(ValueError, match="missing or ambiguous"):
-        config.build_run_config(_args(output=3), app_microphone_name=None)
+        config.build_run_config(_args(output=3))
 
 
 def test_driver_family_rejects_conflicting_renamed_capture_label(monkeypatch):
@@ -357,7 +357,7 @@ def test_driver_family_rejects_conflicting_renamed_capture_label(monkeypatch):
     capture = next(item for item in inventory.devices if item["id"] == 6)
     assert vb_cable_family(capture, "output") is None
     with pytest.raises(ValueError, match="missing or ambiguous"):
-        config.build_run_config(_args(output=5), app_microphone_name=None)
+        config.build_run_config(_args(output=5))
 
 
 def test_cli_automatic_output_identifies_fully_renamed_cable(monkeypatch):
@@ -407,7 +407,6 @@ def test_cli_automatic_output_identifies_fully_renamed_cable(monkeypatch):
         SimpleNamespace(
             model="dpdfnet8_48khz_hr", input=None, output=None, latency="high"
         ),
-        app_microphone_name=None,
     )
     assert (route.input_device_id, route.output_device_id) == (1, 2)
     assert route.app_microphone_name == "Conference Capture"
@@ -479,11 +478,11 @@ def test_bundled_windows_driver_pairs_standard_pin_even_when_named_speakers(
         return (1, 2)
 
     monkeypatch.setattr(config, "negotiate_full_duplex_channels", negotiate)
-    route = config.build_run_config(_args(), app_microphone_name=None)
+    route = config.build_run_config(_args())
     assert route.output_device_id == 11
     assert route.app_microphone_name == devices[4]["name"]
 
     devices.pop(3)
     assert not desktop_process.desktop_inventory()["driver_ready"]
     with pytest.raises(ValueError, match="No VB-CABLE render endpoint"):
-        config.build_run_config(_args(), app_microphone_name=None)
+        config.build_run_config(_args())

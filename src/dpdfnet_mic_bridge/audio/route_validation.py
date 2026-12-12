@@ -1,16 +1,10 @@
-"""Backend-specific route validation.
-
-Manual --input/--output remain authoritative, but the final route must still
-make sense for the backend-specific virtual microphone path.
-"""
+"""Validate the Windows WASAPI microphone and paired VB-CABLE endpoints."""
 
 from __future__ import annotations
 
-import platform
-
 from .hostapi import hostapi_filter_key_for_name
 from .inventory import hostapi_name_for_device
-from .tags import has_bridge_output_tags, vb_cable_family
+from .tags import vb_cable_family
 from .types import AudioInventory
 
 
@@ -84,50 +78,31 @@ def validate_backend_route(
     output_name: str,
     input_tags: tuple[str, ...],
     output_tags: tuple[str, ...],
-) -> str | None:
-    system = platform.system()
+) -> str:
     output_key = hostapi_filter_key_for_name(output_hostapi)
-    capture_name = None
-
-    if system == "Windows":
-        if output_key != "wasapi":
-            raise ValueError(
-                "Windows route validation requires WASAPI for VB-CABLE.\n"
-                f"Output: id={output_device_id}, hostapi={output_hostapi}, name={output_name}"
-            )
-
-        if "vb-cable-playback" not in output_tags:
-            raise ValueError(
-                "Selected Windows output is not the VB-CABLE render endpoint.\n"
-                "The bridge must write to VB-CABLE 'CABLE Input'; apps capture from 'CABLE Output'.\n"
-                f"Output: id={output_device_id}, hostapi={output_hostapi}, name={output_name}"
-            )
-
-        capture_name = windows_vbcable_capture_name(
-            inventory=inventory,
-            output_hostapi=output_hostapi,
-            output_device_id=output_device_id,
+    if output_key != "wasapi":
+        raise ValueError(
+            "Windows route validation requires WASAPI for VB-CABLE.\n"
+            f"Output: id={output_device_id}, hostapi={output_hostapi}, name={output_name}"
         )
-        if capture_name is None:
-            raise ValueError(
-                "VB-CABLE render endpoint was selected, but the app-facing capture endpoint "
-                f"matching '{output_name}' is missing or ambiguous on the same WASAPI host API."
-            )
 
-    elif system == "Linux":
-        if output_key in {"pipewire", "pulse", "jack"}:
-            if not has_bridge_output_tags(output_tags):
-                raise ValueError(
-                    "Selected Linux output is not a virtual microphone render target.\n"
-                    "Pin a valid virtual output.\n"
-                    f"Output: id={output_device_id}, hostapi={output_hostapi}, name={output_name}"
-                )
+    if "vb-cable-playback" not in output_tags:
+        raise ValueError(
+            "Selected Windows output is not the VB-CABLE render endpoint.\n"
+            "The bridge must write to VB-CABLE 'CABLE Input'; apps capture from 'CABLE Output'.\n"
+            f"Output: id={output_device_id}, hostapi={output_hostapi}, name={output_name}"
+        )
 
-            if "monitor" in output_tags:
-                raise ValueError(
-                    "Selected Linux output is a monitor/source endpoint, not the render side "
-                    "the bridge can write into."
-                )
+    capture_name = windows_vbcable_capture_name(
+        inventory=inventory,
+        output_hostapi=output_hostapi,
+        output_device_id=output_device_id,
+    )
+    if capture_name is None:
+        raise ValueError(
+            "VB-CABLE render endpoint was selected, but the app-facing capture endpoint "
+            f"matching '{output_name}' is missing or ambiguous on the same WASAPI host API."
+        )
 
     if "monitor" in input_tags:
         raise ValueError(

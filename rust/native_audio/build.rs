@@ -1,6 +1,9 @@
 use std::env;
 
 fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        panic!("The PortAudio extension is only used on Windows.");
+    }
     println!("cargo:rerun-if-env-changed=PORTAUDIO_LIB_DIR");
     println!("cargo:rerun-if-env-changed=PORTAUDIO_LIB_NAME");
 
@@ -13,19 +16,7 @@ fn main() {
         return;
     }
 
-    if pkg_config::Config::new().probe("portaudio-2.0").is_ok() {
-        return;
+    if vcpkg::find_package("portaudio").is_err() {
+        println!("cargo:rustc-link-lib=portaudio");
     }
-
-    if pkg_config::Config::new().probe("portaudio").is_ok() {
-        return;
-    }
-
-    if cfg!(target_os = "windows") {
-        if vcpkg::find_package("portaudio").is_ok() {
-            return;
-        }
-    }
-
-    println!("cargo:rustc-link-lib=portaudio");
 }

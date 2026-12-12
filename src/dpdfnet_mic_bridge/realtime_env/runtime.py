@@ -5,31 +5,20 @@ from __future__ import annotations
 import os
 import platform
 import sys
-from contextlib import nullcontext
-from dataclasses import replace
 from types import TracebackType
-from typing import TYPE_CHECKING, ContextManager
 
-from ..audio.blocksize import jack_period_frames
-from ..audio.hostapi import hostapi_filter_key_for_name
 from . import windows
 
 if sys.platform == "linux":
     from . import linux
-from .backend_latency import BackendLatencySession, probe_backend_latency_context
 from .errors import RealtimeSetupError
 from .types import AppliedAction, CheckResult, RuntimeTuningRequest, RuntimeTuningResult
-
-if TYPE_CHECKING:
-    from ..bridge.types import RunConfig
 
 
 class RealtimeRuntimeManager:
     def __init__(self, request: RuntimeTuningRequest) -> None:
         self.request = request
-        self._route_request = request
         self._timer: windows.WindowsTimerResolution | None = None
-        self._backend_session: BackendLatencySession | None = None
         self._results: list[RuntimeTuningResult] = []
         self._closed = False
 
@@ -114,37 +103,6 @@ class RealtimeRuntimeManager:
         self._results.append(result)
         return result
 
-    def apply_route_tuning(self, config: RunConfig) -> RuntimeTuningResult:
-        hostapi_key = hostapi_filter_key_for_name(config.input_hostapi_name)
-        self._route_request = replace(
-            self.request,
-            sample_rate=config.sample_rate,
-            block_size=config.block_size,
-            block_ms=config.block_ms,
-            hostapi_name=config.input_hostapi_name,
-            hostapi_key=hostapi_key,
-            latency=config.latency,
-        )
-
-        checks: list[CheckResult] = []
-        if platform.system() == "Linux" and hostapi_key == "jack":
-            checks.append(
-                linux.check_jack_block_size(config.block_size, jack_period_frames())
-            )
-
-        if self._backend_session is not None:
-            self._backend_session.close()
-
-        self._backend_session = BackendLatencySession(self._route_request)
-        session_result = self._backend_session.start()
-        result = RuntimeTuningResult(
-            mode=self.request.mode,
-            checks=tuple(checks) + session_result.checks,
-            actions=session_result.actions,
-        )
-        self._results.append(result)
-        return result
-
     def lock_memory_after_model_load(self) -> RuntimeTuningResult:
         if self.request.mode == "off":
             result = RuntimeTuningResult(
@@ -208,46 +166,14 @@ class RealtimeRuntimeManager:
         for result in self._results:
             lines.extend(f"realtime: {line}" for line in result.warnings)
 
-        if self._backend_session is not None:
-            for action in self._backend_session.restore_actions:
-                line = action.warning_line
-                if line is not None:
-                    lines.append(f"realtime: {line}")
-
         return list(dict.fromkeys(lines))
 
     def native_callback_enabled(self) -> bool:
         return self.request.mode != "off"
 
-    def linux_callback_priority(self) -> int:
-        return self.request.linux_callback_rt_priority
-
-    def worker_request(self) -> RuntimeTuningRequest:
-        return self._route_request
-
-    def probe_backend_latency_context(
-        self,
-        *,
-        hostapi_name: str,
-        sample_rate: int,
-        block_size: int,
-        block_ms: float,
-    ) -> ContextManager[None]:
-        if self.request.mode == "off":
-            return nullcontext()
-        return probe_backend_latency_context(
-            hostapi_name=hostapi_name,
-            sample_rate=sample_rate,
-            block_size=block_size,
-            block_ms=block_ms,
-            mode=self.request.mode,
-        )
-
     def close(self) -> None:
         if self._closed:
             return
-        if self._backend_session is not None:
-            self._backend_session.close()
         if self._timer is not None:
             self._timer.end()
         self._closed = True

@@ -140,39 +140,41 @@ def main():
             "Run packaging/stage_qt_notices.py before collecting notices"
         )
     shutil.copytree(qt_notices, DEST / "qt", dirs_exist_ok=True)
-    cargo = json.loads(
-        subprocess.check_output(
-            [
-                "cargo",
-                "metadata",
-                "--locked",
-                "--format-version",
-                "1",
-                "--manifest-path",
-                str(ROOT / "rust/native_audio/Cargo.toml"),
-            ],
-            text=True,
-        )
-    )
-    for package in cargo["packages"]:
-        directory = Path(package["manifest_path"]).parent
-        if directory == ROOT / "rust/native_audio":
-            continue
-        target = DEST / "rust" / f"{package['name']}-{package['version']}"
-        target.mkdir(parents=True, exist_ok=True)
-        licenses = [
-            path
-            for path in directory.iterdir()
-            if path.is_file()
-            and path.name.lower().startswith(
-                ("license", "licence", "copying", "notice")
-            )
-        ]
-        if not licenses:
-            raise RuntimeError(f"Missing Rust dependency license: {package['name']}")
-        for path in licenses:
-            shutil.copy2(path, target / path.name)
     if sys.platform == "win32":
+        cargo = json.loads(
+            subprocess.check_output(
+                [
+                    "cargo",
+                    "metadata",
+                    "--locked",
+                    "--format-version",
+                    "1",
+                    "--manifest-path",
+                    str(ROOT / "rust/native_audio/Cargo.toml"),
+                ],
+                text=True,
+            )
+        )
+        for package in cargo["packages"]:
+            directory = Path(package["manifest_path"]).parent
+            if directory == ROOT / "rust/native_audio":
+                continue
+            target = DEST / "rust" / f"{package['name']}-{package['version']}"
+            target.mkdir(parents=True, exist_ok=True)
+            licenses = [
+                path
+                for path in directory.iterdir()
+                if path.is_file()
+                and path.name.lower().startswith(
+                    ("license", "licence", "copying", "notice")
+                )
+            ]
+            if not licenses:
+                raise RuntimeError(
+                    f"Missing Rust dependency license: {package['name']}"
+                )
+            for path in licenses:
+                shutil.copy2(path, target / path.name)
         native_license = (
             Path(os.environ["VCPKG_ROOT"])
             / "installed/x64-windows/share/portaudio/copyright"

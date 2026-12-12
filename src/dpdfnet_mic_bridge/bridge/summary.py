@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import platform
 import shlex
 
 from ..audio.hostapi import hostapi_filter_key_for_name
@@ -17,7 +16,6 @@ def print_run_summary(
     realtime_result: RuntimeTuningResult | None = None,
     realtime_warnings: list[str] | None = None,
 ) -> None:
-    system = platform.system()
     input_tags = set(config.input_tags)
     output_tags = set(config.output_tags)
 
@@ -32,11 +30,7 @@ def print_run_summary(
         and "vb-cable-recording" not in output_tags
     )
 
-    block_line = f"{config.block_size} frames / {config.block_ms:.3f} ms"
-    if config.block_policy == "auto-jack-period":
-        block_line += " (JACK period multiple)"
-    elif config.block_policy == "auto-20ms-grow":
-        block_line += " (auto)"
+    block_line = f"{config.block_size} frames / {config.block_ms:.3f} ms (auto)"
 
     print()
     print("Mic bridge")
@@ -75,28 +69,11 @@ def print_run_summary(
             status_parts.append("failed " + ",".join(failed[:4]))
         print(f"  rt     {'; '.join(status_parts)}")
 
-    if system == "Windows":
-        print(
-            f"  app    select '{config.app_microphone_name or 'CABLE Output'}' as the microphone"
-        )
-
-    elif system == "Linux":
-        if config.app_microphone_name is not None:
-            print(f"  app    select '{config.app_microphone_name}' as the microphone")
-        else:
-            print(
-                "  app    select the source/monitor fed by "
-                f"'{config.output_device_name}'"
-            )
+    print(f"  app    select '{config.app_microphone_name}' as the microphone")
 
     warnings: list[str] = []
     if should_print_generic_nonbridge_warning:
-        if system == "Windows":
-            warnings.append("output does not look like VB-CABLE 'CABLE Input'")
-        elif system == "Linux":
-            warnings.append("output does not look like a virtual mic target")
-        else:
-            warnings.append("output does not look like a bridge target")
+        warnings.append("output does not look like VB-CABLE 'CABLE Input'")
 
     if "vb-cable-recording" in input_tags or "vb-cable-playback" in input_tags:
         warnings.append("input looks like a VB-CABLE endpoint")
@@ -104,12 +81,7 @@ def print_run_summary(
         warnings.append("output looks like a recording endpoint")
     if "monitor" in input_tags:
         warnings.append("input looks like a monitor/source")
-    if system == "Linux" and "monitor" in output_tags:
-        warnings.append("output looks like a monitor/source")
-    if (
-        system == "Windows"
-        and hostapi_filter_key_for_name(config.input_hostapi_name) != "wasapi"
-    ):
+    if hostapi_filter_key_for_name(config.input_hostapi_name) != "wasapi":
         warnings.append("WASAPI is usually best on Windows")
 
     if realtime_warnings:

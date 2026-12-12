@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import replace
-from contextlib import nullcontext
 import platform
-from typing import TYPE_CHECKING
 
 from ..audio.blocksize import MAX_AUTO_BLOCK_MS, iter_auto_block_sizes
-from ..audio.hostapi import hostapi_filter_key_for_name, same_hostapi_guidance
+from ..audio.hostapi import hostapi_filter_key_for_name
 from ..audio.inventory import hostapi_name_for_device, query_audio_inventory
 from ..audio.probing import negotiate_full_duplex_channels
 from ..audio.route_validation import validate_backend_route
@@ -18,26 +16,12 @@ from ..models.registry import model_native_sample_rate
 from .device_selection import get_current_run_device_info, resolve_run_device_selection
 from .types import RunConfig
 
-if TYPE_CHECKING:
-    from ..realtime_env.runtime import RealtimeRuntimeManager
 
-
-def build_run_config(
-    args: argparse.Namespace,
-    realtime_manager: RealtimeRuntimeManager | None = None,
-    *,
-    app_microphone_name: str | None,
-) -> RunConfig:
-    """
-    Resolve CLI args into a concrete run configuration.
-
-    This enforces sample-rate, host-API, channel, and block-size policy.
-    """
-    if (
-        platform.system() == "Windows"
-        and args.input is not None
-        and args.output is None
-    ):
+def build_run_config(args: argparse.Namespace) -> RunConfig:
+    """Resolve and validate the Windows WASAPI route."""
+    if platform.system() != "Windows":
+        raise RuntimeError("PortAudio device routing is only available on Windows.")
+    if args.input is not None and args.output is None:
         # A desktop-selected microphone needs only its matching WASAPI cable
         # outputs, not a native probe of every installed Windows audio driver.
         inventory = query_audio_inventory()
@@ -67,11 +51,7 @@ def build_run_config(
                 selected = argparse.Namespace(**vars(args))
                 selected.output = int(item["id"])
                 try:
-                    result = _build_run_config(
-                        selected,
-                        realtime_manager,
-                        app_microphone_name=app_microphone_name,
-                    )
+                    result = _build_run_config(selected)
                 except (ValueError, RuntimeError) as exc:
                     failures.append(f"{item['name']} ({item['id']}): {exc}")
                     continue
@@ -81,17 +61,10 @@ def build_run_config(
                 + "\n".join(failures)
             )
 
-    return _build_run_config(
-        args, realtime_manager, app_microphone_name=app_microphone_name
-    )
+    return _build_run_config(args)
 
 
-def _build_run_config(
-    args: argparse.Namespace,
-    realtime_manager: RealtimeRuntimeManager | None = None,
-    *,
-    app_microphone_name: str | None,
-) -> RunConfig:
+def _build_run_config(args: argparse.Namespace) -> RunConfig:
     sample_rate = model_native_sample_rate(args.model)
 
     requested_input_id = args.input
@@ -128,7 +101,7 @@ def _build_run_config(
             "Input and output devices must use the same host API in Version 0.\n"
             f"Input : id={input_device_id}, hostapi={input_hostapi}, name={input_info['name']}\n"
             f"Output: id={output_device_id}, hostapi={output_hostapi}, name={output_info['name']}\n"
-            f"{same_hostapi_guidance()}"
+            "Choose two WASAPI devices."
         )
 
     input_name = str(input_info["name"])
@@ -149,33 +122,20 @@ def _build_run_config(
     )
 
     last_error: Exception | None = None
-    for block_size, effective_block_ms, block_policy in iter_auto_block_sizes(
-        sample_rate=sample_rate,
-        hostapi_name=input_hostapi,
+    for block_size, effective_block_ms in iter_auto_block_sizes(
+        sample_rate=sample_rate
     ):
-        context = (
-            realtime_manager.probe_backend_latency_context(
-                hostapi_name=input_hostapi,
-                sample_rate=sample_rate,
-                block_size=block_size,
-                block_ms=effective_block_ms,
-            )
-            if realtime_manager is not None
-            else nullcontext()
-        )
-
         try:
-            with context:
-                input_channels, output_channels = negotiate_full_duplex_channels(
-                    input_device_id=input_device_id,
-                    output_device_id=output_device_id,
-                    samplerate=sample_rate,
-                    block_size=block_size,
-                    latency=args.latency,
-                    input_device_info=input_info,
-                    output_device_info=output_info,
-                    dtype="float32",
-                )
+            input_channels, output_channels = negotiate_full_duplex_channels(
+                input_device_id=input_device_id,
+                output_device_id=output_device_id,
+                samplerate=sample_rate,
+                block_size=block_size,
+                latency=args.latency,
+                input_device_info=input_info,
+                output_device_info=output_info,
+                dtype="float32",
+            )
         except Exception as exc:
             last_error = exc
             continue
@@ -184,25 +144,20 @@ def _build_run_config(
             model_name=args.model,
             sample_rate=sample_rate,
             block_ms=effective_block_ms,
-            block_policy=block_policy,
             block_size=block_size,
             input_device_id=input_device_id,
-            native_input_device_id=input_device_id,
             input_device_name=input_name,
             input_hostapi_name=input_hostapi,
             input_channels=input_channels,
             input_tags=input_tags,
             input_was_auto_selected=input_was_auto_selected,
             output_device_id=output_device_id,
-            native_output_device_id=output_device_id,
             output_device_name=output_name,
             output_hostapi_name=output_hostapi,
             output_channels=output_channels,
             output_tags=output_tags,
             output_was_auto_selected=output_was_auto_selected,
-            app_microphone_name=(
-                capture_name if platform.system() == "Windows" else app_microphone_name
-            ),
+            app_microphone_name=capture_name,
             latency=args.latency,
         )
 

@@ -19,15 +19,22 @@ dependencies = [
 dpdfnet-mic-bridge = "dpdfnet_mic_bridge.app:main"
 
 [build-system]
-requires = ["maturin==1.16.0"]
-build-backend = "maturin"
+requires = [
+    "setuptools==84.2.1",
+    "setuptools-rust==1.14.0 ; sys_platform == 'win32'",
+]
+build-backend = "setuptools.build_meta"
 
-[tool.maturin]
-manifest-path = "rust/native_audio/Cargo.toml"
-bindings = "pyo3"
-module-name = "dpdfnet_mic_bridge._native_audio"
-python-source = "src"
-features = ["pyo3/extension-module"]
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# Only the Windows build installs the plugin that compiles this extension.
+[[tool.setuptools-rust.ext-modules]]
+target = "dpdfnet_mic_bridge._native_audio"
+path = "rust/native_audio/Cargo.toml"
+binding = "PyO3"
+debug = false
+args = ["--locked"]
 
 # Keep the lint rules used before Ruff 0.17 changed its defaults.
 [tool.ruff.lint]

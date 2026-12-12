@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import platform
 import shlex
-import sys
 
 from ..audio.hostapi import (
     HOSTAPI_FILTER_DISPLAY_NAMES,
@@ -23,19 +22,11 @@ from ..audio.types import DeviceProbe
 from ..models.registry import DEFAULT_MODEL, model_native_sample_rate
 
 
-def _eprint(*args: object) -> None:
-    print(*args, file=sys.stderr)
-
-
 def _short_hostapi_name(hostapi_name: str) -> str:
     key = hostapi_filter_key_for_name(hostapi_name)
     if key is None:
         return hostapi_name
     return {
-        "pipewire": "PipeWire",
-        "pulse": "Pulse",
-        "jack": "JACK",
-        "alsa": "ALSA",
         "wasapi": "WASAPI",
         "mme": "MME",
         "directsound": "DirectSound",
@@ -126,10 +117,7 @@ def _print_next_steps(
     *,
     model_name: str,
     suggested_pair: tuple[DeviceProbe, DeviceProbe] | None,
-    output_probes: list[DeviceProbe],
 ) -> None:
-    system = platform.system()
-
     if suggested_pair is not None:
         input_probe, output_probe = suggested_pair
         print("Use:")
@@ -145,21 +133,12 @@ def _print_next_steps(
         print("Use:")
         print("  dpdfnet-mic-bridge --input <id> --output <id>")
 
-    if system == "Linux" and not any(
-        is_likely_virtual_bridge_output(probe) for probe in output_probes
-    ):
-        print()
-        print(
-            "No bridge output is visible. Running without --output creates "
-            "a private playback sink and 'DPDFNet_Mic' for apps."
-        )
-
     print()
     print("If a pinned ID stops working, run `dpdfnet-mic-bridge devices` again.")
 
 
 def devices_command(args: argparse.Namespace) -> int:
-    if platform.system() == "Linux" and args.hostapi is None and not args.all_apis:
+    if platform.system() == "Linux":
         from ..audio.pulse import microphones
 
         print("PulseAudio-compatible microphone sources")
@@ -170,10 +149,8 @@ def devices_command(args: argparse.Namespace) -> int:
         return 0
     probe_sample_rate = model_native_sample_rate(args.model)
 
-    if platform.system() not in ("Windows", "Linux"):
-        _eprint(
-            "[note] This script is primarily intended for Windows 10/11 and Linux PipeWire systems, though device listing may still work elsewhere."
-        )
+    if platform.system() != "Windows":
+        raise RuntimeError("The bridge supports Windows and Linux.")
 
     inventory = query_audio_inventory()
     hostapi_filter = resolve_list_hostapi_filter(
@@ -223,14 +200,7 @@ def devices_command(args: argparse.Namespace) -> int:
 
     if hostapi_filter == "all" and not input_probes and not output_probes:
         print("No native PortAudio devices are currently visible.")
-        if platform.system() == "Windows":
-            print(
-                "Check Windows sound settings and confirm VB-CABLE is installed if you need it."
-            )
-        elif platform.system() == "Linux":
-            print(
-                "Check that your audio session is running and native PortAudio can see PipeWire/Pulse/JACK/ALSA."
-            )
+        print("Check Windows sound settings and confirm VB-CABLE is installed.")
         print()
 
     suggested_pair = suggest_run_pair(input_probes, output_probes)
@@ -238,7 +208,6 @@ def devices_command(args: argparse.Namespace) -> int:
     _print_next_steps(
         model_name=args.model,
         suggested_pair=suggested_pair,
-        output_probes=output_probes,
     )
 
     return 0
