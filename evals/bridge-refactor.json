@@ -1,0 +1,108 @@
+{
+  "repo_id": "perennialtech/dpdfnet-mic-bridge-evals",
+  "repo_type": "dataset",
+  "visibility": "private",
+  "revision": "6e4f02915297ac090c5e8f6f384953bd1abc7ea5",
+  "path_in_repo": "runs/bridge-refactor/captures.tar.zst",
+  "count": 1,
+  "size_bytes": 233291772,
+  "sha256": "3bb1aa0ed24a96ffcfb0d12ced41950bc0f0ec95dc4c7ed89b3d09229dbaba1e",
+  "archive_files": 205,
+  "capture_window_utc": "2026-12-12 03:28 to 03:44",
+  "date_utc": "2026-12-12",
+  "git": {
+    "release": "5f4c336d01e2e03bf13e57a844e9634a778d9097",
+    "early": "48a94cfd86392bdac805dbf3920a27718872d73b",
+    "ready": "da650d2193f3e79f073cb09886023bfab7e64de6",
+    "master": "d18a9443412c3ca50262a80d349a7884b58d2a61",
+    "merged": "ad58a94d32bf15122eeeaa099ca55fb1e7f4e5a2"
+  },
+  "appimage_sha256": {
+    "release": "eea0ec68613e10ee941c9150990465eb6cf9e868591d579fce30b3579c828b5d",
+    "early": "f962c39c4a43bb156689939c126a6d895e5ddf8a0edc9d1efbf7a35d88b31870",
+    "ready": "e9f7eb7a3a46201bd60cc7950caecc76d4ed3985bdfbc1129b78eedab1437539",
+    "merged": "d10c0e35946b21bd06fe5ea68cd723392e3ea647c244e9abb84917ec4e290945"
+  },
+  "package_trial": "Arch Linux x86-64, 0.6.1 sources at 3afe634bc30a2408c80f572afe7c2687d9c5d5bf, PyInstaller 6.22.3. Same local build before and after excluding offline audio dependencies.",
+  "appimage_bytes": [
+    220539384,
+    122464760
+  ],
+  "audio": "dpdfnet-native 0.1.0, dpdfnet8_48khz_hr, mono 48 kHz, 960 samples per call, CPU. Fixed objective thresholds in packaging/check_audio_reference.py, no subjective ratings.",
+  "fixtures": "uv run --locked python evals/fixtures.py. Seeds 20261212 (noisy) and 886 (heldout).",
+  "fixture_sha256": {
+    "clean.wav": "6661181bc0391ed6601f9b2d7eb4e3fc1663a98bbf53abe7d1af3e9078ae266f",
+    "heldout-clean.wav": "b752c41b576c7a5a6b983779cb2f5693405900147cd9e3233de4dfd10aaf9689",
+    "heldout.wav": "3f32272ad12bbdaa76d4d1e1477ff53d84dac20167bc98090bbb2ccefd3c00e7",
+    "noisy.wav": "cd4540d6b767faf93ae80c62fea36ed869d24ec9833c113ef85417f3a655511a"
+  },
+  "command": "OPENBLAS_NUM_THREADS=1 APPIMAGE_EXTRACT_AND_RUN=1 .venv/bin/python packaging/check_audio_reference.py <clip.wav> <fresh directory> --clean <matching clean.wav> --executable <bridge>",
+  "local": "Arch Linux, i5-12600K, PipeWire-Pulse 1.6.12. Local Arch AppImages vs published 0.6.1. The 0.6.2 upstream changes affect Windows and version metadata. Synthetic devices playing fixed speech fixtures. Other jobs shared the CPU.",
+  "remote": "Ubuntu 24.04.5, Ryzen 5 5600X VM, PipeWire-Pulse 1.0.5. Ubuntu and retest groups use the source CLI with the matching git tree via PYTHONPATH. Arch binaries require newer glibc.",
+  "groups": {
+    "release-noisy": "Desktop session. Input lost samples. All other Arch captures used a private PipeWire session with the policy profile.",
+    "base": "Release with a forced 480-frame quantum. Output underrun. Restored the default quantum for all further runs.",
+    "default": "Release with the default quantum.",
+    "pair, repeat, ubuntu": "Release vs early. Writing without waiting for pipe readiness showed more gaps, so the ready build reinstated the wait.",
+    "final, retest": "Release vs ready. Both local ready clips passed. Both source versions had a failure in the VM retest.",
+    "merged": "Local 0.6.2 after the upstream Windows changes. One underrun under load.",
+    "pcores": "Release vs merged. Both clip checks run under taskset -c 0,2,4,6 to exclude efficiency cores. All four passed. Small samples cannot establish equal dropout rates under contention."
+  },
+  "timing": "Raw startup.log in the archive. Same Arch session, CPython 3.12.16. PYTHONPATH=build/master/src or src, master then merged then merged then master. OPENBLAS_NUM_THREADS=1 taskset -c 8,10 .venv/bin/python -m timeit -u msec -n 1 -r 5 -v -s 'import subprocess as sp, sys' 'sp.run([sys.executable, \"-m\", \"dpdfnet_mic_bridge\", COMMAND], check=True, stdout=sp.DEVNULL, stderr=sp.DEVNULL)'",
+  "median_ms_master_merged": {
+    "--help": [
+      32.6,
+      31.55
+    ],
+    "_desktop-inventory": [
+      51.9,
+      49.35
+    ],
+    "_desktop-model-test": [
+      118.0,
+      113.0
+    ]
+  },
+  "columns": [
+    "capture",
+    "build",
+    "input_correlation",
+    "reference_correlation",
+    "gain_db",
+    "input_si_sdr_db",
+    "output_si_sdr_db",
+    "pass"
+  ],
+  "runs": [
+    ["base-noisy", "release", 1.0, 0.38927613, 0.0008438, 3.75282609, -7.50747921, false],
+    ["default-heldout", "release", 1.0, 0.50271207, -0.00210711, -0.69808302, -4.91687191, false],
+    ["default-noisy", "release", 1.0, 0.99968797, 0.00392978, 3.75282609, 13.92855151, true],
+    ["final-candidate-heldout", "ready", 1.0, 0.99953985, 0.00028215, -0.69808302, 15.21214786, true],
+    ["final-candidate-noisy", "ready", 1.0, 0.99951412, -0.00198953, 3.75282609, 13.92855151, true],
+    ["final-release-heldout", "release", 1.0, 0.99953985, 0.00028215, -0.69808302, 15.21214786, true],
+    ["final-release-noisy", "release", 1.0, 0.75106102, -0.00198953, 3.75282609, 0.84053086, false],
+    ["merged-heldout", "merged", 1.0, 0.99932661, -0.00795557, -0.69808302, 15.21214786, true],
+    ["merged-noisy", "merged", 1.0, 0.8552661, 0.00507948, 3.75282609, 3.70972911, false],
+    ["pair-candidate-heldout", "early", 1.0, 0.9991649, 0.00445269, -0.69808302, 15.23106788, true],
+    ["pair-candidate-noisy", "early", 0.81206422, 0.79112164, 0.00475731, -0.05925566, 1.14151817, false],
+    ["pair-release-heldout", "release", 1.0, 0.8174444, -0.00556672, -0.69808302, 2.66616996, false],
+    ["pair-release-noisy", "release", 1.0, 0.99951412, -0.00198953, 3.75282609, 13.92855151, true],
+    ["pcores-candidate-heldout", "merged", 1.0, 0.99953367, 0.0097336, -0.69808302, 15.21351285, true],
+    ["pcores-candidate-noisy", "merged", 1.0, 0.99956485, -0.00224774, 3.75282609, 13.96859569, true],
+    ["pcores-release-heldout", "release", 1.0, 0.99933628, 6.316e-05, -0.69808302, 15.21214786, true],
+    ["pcores-release-noisy", "release", 1.0, 0.99972422, -0.00888253, 3.75282609, 13.96083354, true],
+    ["release-noisy", "release", 0.48355727, 0.69814351, 0.00038568, -7.16254391, -2.35909912, false],
+    ["repeat-candidate-heldout", "early", 1.0, 0.49553032, 6.316e-05, -0.69808302, -5.03709054, false],
+    ["repeat-candidate-noisy", "early", 1.0, 0.79123719, -0.00198953, 3.75282609, 1.80036162, false],
+    ["repeat-release-heldout", "release", 1.0, 0.99933628, 6.316e-05, -0.69808302, 15.21214786, true],
+    ["repeat-release-noisy", "release", 1.0, 0.99951412, -0.00198953, 3.75282609, 13.92855151, true],
+    ["retest-base-heldout", "release", 1.0, 0.99933607, 0.01050579, -0.69808302, 15.21993505, true],
+    ["retest-base-noisy", "release", 0.87603078, 0.53405358, -0.00140584, 1.07108764, -5.85850735, false],
+    ["retest-ready-heldout", "ready", 1.0, 0.89035341, 0.0075082, -0.69808302, 5.28154044, false],
+    ["retest-ready-noisy", "ready", 1.0, 0.99985023, -8.957e-05, 3.75282609, 13.96884474, true],
+    ["ubuntu-base-heldout", "release", 1.0, 0.99975918, 0.00566016, -0.69808302, 15.21993505, true],
+    ["ubuntu-base-noisy", "release", 1.0, 0.99985023, -8.957e-05, 3.75282609, 13.96884475, true],
+    ["ubuntu-candidate-heldout", "early", 1.0, 0.99975918, 0.00566016, -0.69808302, 15.21993505, true],
+    ["ubuntu-candidate-noisy", "early", 1.0, 0.67942112, 0.00158911, 3.75282609, -0.84599763, false]
+  ]
+}
