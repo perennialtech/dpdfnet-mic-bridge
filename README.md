@@ -1,102 +1,70 @@
-# DPDFNet Mic Bridge
+# dpdfnet-mic-bridge
 
-Reduce microphone background noise in calls, games, and recordings. Choose your
-microphone in DPDFNet Mic Bridge, click **Start**, then select the virtual
-microphone in your calling or recording app. Keep the bridge open while using it.
+Remove background noise from your microphone before it reaches a call, game,
+or recording. DPDFNet processes the audio locally. Both models are included
+and work offline.
+
+[Download the latest release](https://github.com/perennialtech/dpdfnet-mic-bridge/releases/latest)
 
 ## Install
 
-Download the latest package from
-[GitHub Releases](https://github.com/perennialtech/dpdfnet-mic-bridge/releases).
-Both packages include the DPDFNet runtime and two 48 kHz models for offline
-processing. They require an x86-64 CPU with AVX2 and FMA. Python and the
-model files are included.
+Use an x86-64 CPU with AVX2 and FMA. To verify your download, compare its
+SHA-256 digest with the entry in `SHA256SUMS` from the same release.
 
-| Platform | Download | Microphone to select in other apps |
+| System | Download | Microphone to select in your calling app |
 | --- | --- | --- |
-| Windows 10/11 x64 | `*-windows-x64-setup.exe` | `CABLE Output` |
-| Linux x86-64 | `*-linux-x86_64.AppImage` | `DPDFNet_Mic` |
+| Windows 10 or 11 | `*-windows-x64-setup.exe` | `CABLE Output` |
+| Linux | `*-linux-x86_64.AppImage` | `DPDFNet_Mic` |
 
-Automated checks do not guarantee compatibility with your microphone or audio
-driver. Check each release's notes for any hardware testing.
+**Windows** — Run the unsigned installer. SmartScreen may warn about the
+publisher. Install the standard VB-CABLE driver during setup or choose
+**Install VB-CABLE** in the app. Approve the driver installation as an
+administrator and restart Windows. Open **dpdfnet-mic-bridge** from Start.
 
-### Windows
+VB-CABLE is donationware by [VB-Audio](https://www.vb-cable.com). You can
+donate or buy a license there. Check [VB-Audio’s licensing terms](https://vb-audio.com/Services/licensing.htm)
+for business or organizational use. Uninstalling the bridge leaves this shared
+driver in place.
 
-Run the installer and open **DPDFNet Mic Bridge** from the Start menu.
+**Linux** — Use a desktop session running PulseAudio or PipeWire with
+`pipewire-pulse`. Make the AppImage executable in your file manager and open
+it as your regular user. If FUSE is unavailable, run the AppImage with
+`--appimage-extract-and-run`. The build targets Ubuntu 22.04 (glibc 2.35).
 
-The installer includes [VB-Audio's VB-CABLE](https://www.vb-cable.com), which the
-bridge uses as its virtual microphone. On a new installation, you can launch
-VB-Audio's driver installer during setup or use **Install VB-CABLE** in the
-bridge window later. Driver installation requires administrator approval and a
-Windows restart. After restarting, click **Refresh** in the bridge window.
+## Use the microphone
 
-VB-CABLE is a separate, donationware driver from VB-Audio. You can donate or
-purchase a license at [VB-Audio's website](https://www.vb-cable.com). Check
-[VB-Audio's licensing terms](https://vb-audio.com/Services/licensing.htm) for
-commercial or organizational use. The bridge never removes the driver, since
-other applications may use it. The DPDFNet Mic Bridge installer is unsigned,
-so Windows may show a SmartScreen warning.
-
-### Linux
-
-Run the AppImage in a desktop session with PulseAudio or PipeWire's
-PulseAudio-compatible service. Do not run it with `sudo`. The bridge creates
-`DPDFNet_Mic` while streaming and removes its virtual audio devices when you
-stop.
-
-Make the downloaded AppImage executable in your file manager and open it. If
-FUSE is unavailable, run it from a terminal instead, replacing
-`downloaded.AppImage` with the file you downloaded:
-
-```sh
-chmod +x ./downloaded.AppImage
-./downloaded.AppImage --appimage-extract-and-run
-```
-
-Linux packages are built for Ubuntu 22.04 (glibc 2.35). Other distributions
-may work but are not guaranteed to be compatible.
-
-## Troubleshooting
-
-Open **Show details** in the bridge window to see errors.
-
-- **No microphone listed:** Connect or enable your microphone, then click
-  **Refresh**. If a device was disconnected while streaming, stop first.
-- **Windows virtual microphone missing:** Complete VB-CABLE installation,
-  restart Windows, and click **Refresh**. Check the Windows sound settings for
-  both `CABLE Input` and `CABLE Output`.
-- **Linux virtual microphone missing:** Check that your desktop audio session
-  is running and allows virtual sinks and capture sources.
-- **Audio processing warning:** The computer is struggling to keep up with
-  inference. Reduce CPU load and check **Show details** for errors.
-
-Processing is CPU-only and uses mono audio. The bridge does not provide GPU
-acceleration, beamforming, automatic gain control, or a separate limiter.
-If the bundled model is missing or damaged, reinstall the application.
+1. Select your physical microphone in **dpdfnet-mic-bridge** and click **Start**.
+2. Choose the virtual microphone from the table in your calling or recording app.
+   Leave the bridge running while you use it.
+3. Click **Stop** when you finish. On Linux, the virtual microphone disappears
+   when streaming stops.
 
 ## Command line
 
-On Windows, run `dpdfnet-mic-bridge-cli.exe` from the installation directory.
-On Linux, replace `downloaded.AppImage` with your AppImage's filename:
+Run `dpdfnet-mic-bridge-cli.exe` from the Windows installation folder or
+invoke the Linux AppImage from a terminal. Pass `--help` for the available
+commands and `run --help` for input selection, model choices, and scheduling.
+Use `devices` to look up current IDs after reconnecting a microphone.
 
-```sh
-./downloaded.AppImage devices
-./downloaded.AppImage run --input 15
-```
+## Troubleshooting
 
-Replace `15` with a microphone ID shown by `devices`. IDs can change after a
-microphone is reconnected or the audio session restarts. Stop streaming with
-`Ctrl+C`.
+Click **Show details** to see startup and streaming errors. Use **Copy details**
+for this session or **Open log folder** to find earlier messages in `bridge.log`
+and its rotated copy. Review the text before sharing it. Logs can include
+device names and file paths. They contain no audio.
 
-Run `--help` or `run --help` for the available options. The desktop and CLI
-use `dpdfnet8_48khz_hr` by default. Use `run --model dpdfnet2_48khz_hr` for
-lower CPU usage. Custom ONNX models are no longer supported.
+- **Missing microphone** — Connect or enable it, stop streaming, then click
+  **Refresh**.
+- **Missing virtual microphone** — On Windows, check for both `CABLE Input` and
+  `CABLE Output` in sound settings after restarting. On Linux, check that your
+  desktop audio service allows virtual devices and start the bridge before
+  opening the other app’s microphone list.
+- **Gaps in speech** — Reduce CPU load or use the lighter model listed in
+  `run --help`. Reinstall the app if a bundled model is missing or damaged.
 
-## Source and licenses
+## Licenses
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for source builds, tests, advanced audio
-options, and release verification. DPDFNet Mic Bridge is MIT-licensed. Its
-models, libraries, and VB-CABLE have separate terms. The runtime and model
-weights come from [perennialtech/DPDFNet](https://github.com/perennialtech/DPDFNet).
-See the [third-party notices](packaging/THIRD_PARTY_NOTICES.md) and the notices
-supplied with each release.
+The bridge uses the [MIT license](LICENSE). See [third-party notices](NOTICE)
+for the [DPDFNet runtime and models](https://github.com/perennialtech/DPDFNet),
+Qt, and audio components. Each release includes license notices and corresponding
+source archives.

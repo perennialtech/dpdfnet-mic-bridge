@@ -35,10 +35,9 @@ jobs:
           gh release view "$TAG" >/dev/null
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .conclusion)" = success
           candidate_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .head_sha)"
-          # Bundles use only the packaging helper changed since the successful build.
           git diff --exit-code "$candidate_sha" HEAD -- . \
             ':(exclude).github' ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
-            ':(exclude)packaging/sign_windows.ps1' ':(exclude)packaging/prepare_release_sources.py' \
+            ':(exclude)packaging/prepare_release_sources.py' \
             ':(exclude)packaging/prune_release_assets.py' ':(exclude)tests/test_source_archives.py'
           git diff --exit-code "refs/tags/$TAG^{commit}" HEAD -- . \
             ':(exclude).github' ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \

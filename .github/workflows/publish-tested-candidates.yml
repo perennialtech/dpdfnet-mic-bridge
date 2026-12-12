@@ -40,7 +40,7 @@ jobs:
           # The release commit may differ in documentation and CI configuration only.
           git diff --exit-code "$candidate_sha" HEAD -- . \
             ':(exclude).github' ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
-            ':(exclude)packaging/sign_windows.ps1' ':(exclude)packaging/prepare_release_sources.py'
+            ':(exclude)packaging/prepare_release_sources.py'
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; refusing to overwrite." >&2
             exit 1
@@ -74,14 +74,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
           RUN_ID: ${{ inputs.successful_run_id }}
-        run: |
-          if [ ! -s .github/release-notes.md ]; then
-            echo "::error::Missing release notes in $TAG: .github/release-notes.md" >&2
-            exit 1
-          fi
-          notes="$(cat .github/release-notes.md)"
-          notes+=$'\n\n'
-          notes+="Packages from [verified CI run $RUN_ID](https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID)."
-          gh release create "$TAG" release/* --verify-tag \
-            --title "DPDFNet Mic Bridge ${TAG#v}" --generate-notes \
-            --notes "$notes"
+        run: uv run --no-project --python 3.12.16 python packaging/publish_release.py "$TAG" --run-id "$RUN_ID"
