@@ -3,9 +3,9 @@ use std::ptr;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
-use crate::errors::runtime_error;
 use crate::portaudio_ffi as ffi;
-use crate::runtime::PortAudioRuntime;
+use crate::portaudio_ffi::PortAudioRuntime;
+use pyo3::exceptions::PyRuntimeError;
 
 #[derive(Copy, Clone)]
 pub(crate) enum StreamDirection {
@@ -14,47 +14,37 @@ pub(crate) enum StreamDirection {
 }
 
 pub(crate) fn build_stream_parameters(
-    device_id: i32,
-    channels: i32,
+    (device_id, channels): (i32, i32),
     direction: StreamDirection,
     low_latency: bool,
 ) -> PyResult<ffi::PaStreamParameters> {
-    if device_id < 0 {
-        return Err(runtime_error(format!(
-            "Invalid PortAudio device ID {device_id}."
-        )));
-    }
-
     if channels <= 0 {
-        return Err(runtime_error(format!(
+        return Err(PyRuntimeError::new_err(format!(
             "Invalid channel count {channels}; channel count must be > 0."
         )));
     }
 
-    let info = unsafe { ffi::Pa_GetDeviceInfo(device_id).as_ref() }
-        .ok_or_else(|| runtime_error(format!("Invalid PortAudio device ID {device_id}.")))?;
+    let info = unsafe { ffi::Pa_GetDeviceInfo(device_id).as_ref() }.ok_or_else(|| {
+        PyRuntimeError::new_err(format!("Invalid PortAudio device ID {device_id}."))
+    })?;
 
-    let (max_channels, suggested_latency, direction_name) = match direction {
-        StreamDirection::Input => {
-            let latency = if low_latency {
-                info.default_low_input_latency
-            } else {
-                info.default_high_input_latency
-            };
-            (info.max_input_channels, latency, "input")
-        }
-        StreamDirection::Output => {
-            let latency = if low_latency {
-                info.default_low_output_latency
-            } else {
-                info.default_high_output_latency
-            };
-            (info.max_output_channels, latency, "output")
-        }
+    let (direction_name, max_channels, low, high) = match direction {
+        StreamDirection::Input => (
+            "input",
+            info.max_input_channels,
+            info.default_low_input_latency,
+            info.default_high_input_latency,
+        ),
+        StreamDirection::Output => (
+            "output",
+            info.max_output_channels,
+            info.default_low_output_latency,
+            info.default_high_output_latency,
+        ),
     };
 
     if channels > max_channels {
-        return Err(runtime_error(format!(
+        return Err(PyRuntimeError::new_err(format!(
             "Device {device_id} does not expose {channels} {direction_name} channels; max is {max_channels}."
         )));
     }
@@ -63,7 +53,7 @@ pub(crate) fn build_stream_parameters(
         device: device_id,
         channel_count: channels,
         sample_format: ffi::PA_FLOAT32,
-        suggested_latency,
+        suggested_latency: if low_latency { low } else { high },
         host_api_specific_stream_info: ptr::null_mut(),
     })
 }
@@ -74,7 +64,7 @@ pub fn query_audio_inventory(py: Python<'_>) -> PyResult<Py<PyDict>> {
 
     let hostapi_count = unsafe { ffi::Pa_GetHostApiCount() };
     if hostapi_count < 0 {
-        return Err(runtime_error(format!(
+        return Err(PyRuntimeError::new_err(format!(
             "Could not query PortAudio host APIs: {}",
             ffi::error_text(hostapi_count)
         )));
@@ -82,19 +72,16 @@ pub fn query_audio_inventory(py: Python<'_>) -> PyResult<Py<PyDict>> {
 
     let mut hostapi_names = Vec::new();
     for hostapi_id in 0..hostapi_count {
-        let info_ptr = unsafe { ffi::Pa_GetHostApiInfo(hostapi_id) };
-        if info_ptr.is_null() {
-            hostapi_names.push(format!("<unknown:{hostapi_id}>"));
-            continue;
-        }
-
-        let info = unsafe { *info_ptr };
-        hostapi_names.push(ffi::c_string(info.name));
+        let info = unsafe { ffi::Pa_GetHostApiInfo(hostapi_id).as_ref() };
+        hostapi_names.push(match info {
+            Some(info) => ffi::c_string(info.name),
+            None => format!("<unknown:{hostapi_id}>"),
+        });
     }
 
     let device_count = unsafe { ffi::Pa_GetDeviceCount() };
     if device_count < 0 {
-        return Err(runtime_error(format!(
+        return Err(PyRuntimeError::new_err(format!(
             "Could not query PortAudio devices: {}",
             ffi::error_text(device_count)
         )));
@@ -102,12 +89,9 @@ pub fn query_audio_inventory(py: Python<'_>) -> PyResult<Py<PyDict>> {
 
     let devices = PyList::empty(py);
     for device_id in 0..device_count {
-        let info_ptr = unsafe { ffi::Pa_GetDeviceInfo(device_id) };
-        if info_ptr.is_null() {
+        let Some(info) = (unsafe { ffi::Pa_GetDeviceInfo(device_id).as_ref() }) else {
             continue;
-        }
-
-        let info = unsafe { *info_ptr };
+        };
         let item = PyDict::new(py);
 
         item.set_item("id", device_id)?;
@@ -149,7 +133,7 @@ pub fn check_settings(
     } else {
         StreamDirection::Input
     };
-    let params = build_stream_parameters(device_id, channels, direction, false)?;
+    let params = build_stream_parameters((device_id, channels), direction, false)?;
     let (input, output) = if output {
         (ptr::null(), &params as *const _)
     } else {
@@ -157,7 +141,7 @@ pub fn check_settings(
     };
     let error = unsafe { ffi::Pa_IsFormatSupported(input, output, samplerate as f64) };
     if error != ffi::PA_NO_ERROR {
-        return Err(runtime_error(ffi::error_text(error)));
+        return Err(PyRuntimeError::new_err(ffi::error_text(error)));
     }
     Ok(())
 }

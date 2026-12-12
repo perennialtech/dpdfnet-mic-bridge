@@ -80,7 +80,6 @@ def test_default_linux_route_emits_health_transitions(monkeypatch):
         pulse_runner, "time", SimpleNamespace(perf_counter=lambda: next(calls))
     )
     monkeypatch.setattr(pulse_runner, "select_microphone", lambda *_: {"name": "test"})
-    monkeypatch.setattr(pulse_runner, "model_native_sample_rate", lambda _: 48000)
     monkeypatch.setattr(
         pulse_runner,
         "load_enhancer",
@@ -244,7 +243,6 @@ def test_stalled_pulse_inference_is_detected_before_process_returns(monkeypatch)
             return block
 
     monkeypatch.setattr(pulse_runner, "select_microphone", lambda *_: {"name": "test"})
-    monkeypatch.setattr(pulse_runner, "model_native_sample_rate", lambda _: 48000)
     monkeypatch.setattr(pulse_runner, "load_enhancer", lambda *_, **__: Enhancer())
     monkeypatch.setattr(
         pulse_runner,

@@ -10,7 +10,7 @@ import time
 from typing import Callable
 
 from .. import CLI_NAME
-from ..models import load_enhancer
+from ..models import SAMPLE_RATE, load_enhancer
 
 
 def _check_callback(stats: dict):
@@ -40,9 +40,11 @@ def run_bridge(
     if system != "Windows":
         raise RuntimeError("The bridge supports Windows and Linux.")
 
-    from ..audio.inventory import query_audio_inventory
-    from ..audio.stderr import silence_native_stderr
-    from .config import open_route
+    from ..audio.inventory import (
+        open_route,
+        query_audio_inventory,
+        silence_native_stderr,
+    )
     from ..realtime_env.windows import process_tuning
     from .health import monitor
     from .worker import EnhancementWorker
@@ -54,8 +56,8 @@ def run_bridge(
         stream.callback(engine.stop)
         mic, playback = route.microphone, route.playback
         input_auto = args.input is None and args.source is None
-        block_ms = route.block_size * 1000 / route.sample_rate
-        print(f"\nMic bridge\n  model  {args.model} @ {route.sample_rate} Hz")
+        block_ms = route.block_size * 1000 / SAMPLE_RATE
+        print(f"\nMic bridge\n  model  {args.model} @ {SAMPLE_RATE} Hz")
         print(
             f"  audio  Windows WASAPI, {route.block_size} frames / {block_ms:.3f} ms (auto), latency {args.latency}"
         )
@@ -88,12 +90,12 @@ def run_bridge(
             return 0
 
         health = stream.enter_context(
-            monitor(route.block_size / route.sample_rate, on_health)
+            monitor(route.block_size / SAMPLE_RATE, on_health)
         )
         worker = EnhancementWorker(
             engine,
             enhancer,
-            sample_rate=route.sample_rate,
+            sample_rate=SAMPLE_RATE,
             block_size=route.block_size,
             realtime=args.realtime,
             health=health,

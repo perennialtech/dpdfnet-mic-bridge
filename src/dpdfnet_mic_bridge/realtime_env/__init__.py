@@ -94,8 +94,7 @@ def realtime_command(args) -> int:
         mode = "auto"
         result = TuningResult(backend.checks())
         if system == "Windows" and args.input is not None and args.output is not None:
-            from ..audio.inventory import query_audio_inventory
-            from ..bridge.config import open_route
+            from ..audio.inventory import open_route, query_audio_inventory
 
             args.realtime = "off"
             open_route(args, query_audio_inventory()).engine.stop()

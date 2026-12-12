@@ -5,7 +5,6 @@ import pytest
 from dpdfnet_mic_bridge import desktop_process
 from dpdfnet_mic_bridge.audio import inventory
 from dpdfnet_mic_bridge.audio.inventory import AudioInventory, Device
-from dpdfnet_mic_bridge.bridge import config
 
 WASAPI = "Windows WASAPI"
 VIRTUAL = "VB-Audio Virtual Cable"
@@ -47,7 +46,7 @@ def route(snapshot, mic=1, output=None, source=None, realtime="off"):
         source=source,
         latency="high",
     )
-    return config.open_route(args, snapshot)
+    return inventory.open_route(args, snapshot)
 
 
 @pytest.fixture
@@ -66,7 +65,7 @@ def attempts(monkeypatch):
             raise RuntimeError("Unavailable output")
         return object(), 960, 1, 2
 
-    monkeypatch.setattr(config, "open_stream", probe)
+    monkeypatch.setattr(inventory, "open_stream", probe)
     return calls
 
 
@@ -135,7 +134,7 @@ def test_renamed_cable_and_automatic_selection(monkeypatch, automatic, renamed):
     else:
         render = PLAYBACK
         capture = device(7, "CABLE Output (Voice Chat)", inputs=2)
-    monkeypatch.setattr(config, "open_stream", lambda *_: (object(), 960, 1, 2))
+    monkeypatch.setattr(inventory, "open_stream", lambda *_: (object(), 960, 1, 2))
     result = route(devices(render, capture), mic=None if automatic else 1)
     assert (result.microphone.id, result.playback.id) == (1, 3)
     assert result.app_microphone_name == capture.name
@@ -159,7 +158,7 @@ def test_duplicate_playback_names_can_use_distinct_container_identity(monkeypatc
         device(8, PLAYBACK.name, outputs=2, container_id="two"),
     )
     assert snapshot.pairs == {3: CAPTURE.name}
-    monkeypatch.setattr(config, "open_stream", lambda *_: (object(), 960, 1, 2))
+    monkeypatch.setattr(inventory, "open_stream", lambda *_: (object(), 960, 1, 2))
     result = route(snapshot)
     assert result.playback.id == 3
     assert result.app_microphone_name == CAPTURE.name
@@ -286,7 +285,7 @@ def test_bundled_windows_driver_pairs_standard_pin_even_when_named_speakers(
 
 
 def test_key_survives_id_changes_but_not_ambiguous_devices(monkeypatch):
-    monkeypatch.setattr(config, "open_stream", lambda *_: (object(), 960, 1, 2))
+    monkeypatch.setattr(inventory, "open_stream", lambda *_: (object(), 960, 1, 2))
     other = device(21, MIC.name, inputs=1)
     moved = AudioInventory([other, PLAYBACK, CAPTURE], [WASAPI])
     assert route(moved, mic=None, source=MIC.key).microphone.id == 21
@@ -305,7 +304,7 @@ def test_probe_order_and_channel_fallback(monkeypatch, mode, pro_audio):
 
     def check(*params):
         attempts.append(params)
-        if params[2:4] != (2, 1) or params[5] < 1440:
+        if (params[0][1], params[1][1]) != (2, 1) or params[3] < 1440:
             raise RuntimeError("unsupported")
         return opened
 
@@ -324,7 +323,7 @@ def test_probe_order_and_channel_fallback(monkeypatch, mode, pro_audio):
         1,
     )
     assert attempts == [
-        (9, 5, i, o, 48000, b, "high", pro_audio)
+        ((9, i), (5, o), 48000, b, "high", pro_audio)
         for b in (960, 1440)
         for i in (1, 2)
         for o in (2, 1)
