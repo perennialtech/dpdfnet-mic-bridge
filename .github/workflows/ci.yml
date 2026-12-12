@@ -36,13 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/build-environment
-      - run: uv sync --locked
-      - run: uv run --no-sync pytest -q
-      - run: uv run --no-sync python -c "import dpdfnet_mic_bridge; import dpdfnet_mic_bridge.app"
-      - run: uv run --no-sync python -m dpdfnet_mic_bridge --help
-      - run: uv run --no-sync python -m dpdfnet_mic_bridge _desktop-model-test
-      - run: uv run --no-sync ruff check src tests packaging
-      - run: uv run --no-sync black --check src tests packaging
+      - run: uv run --locked python packaging/check.py
 
   package:
     # Packaging and testing have no shared artifacts. Run concurrently, but
@@ -64,7 +58,7 @@ jobs:
             build/third-party-sources/qt-everywhere-src-*.tar.xz
             build/third-party-sources/pyside-setup-everywhere-src-*.tar.xz
           key: qt-sources-linux-v1-${{ hashFiles('packaging/qt-sources.json') }}
-      - name: Cache extracted Qt licence notices (Linux)
+      - name: Cache extracted Qt license notices (Linux)
         if: runner.os == 'Linux'
         id: qt-notices-linux
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -133,7 +127,6 @@ jobs:
       - name: Retain matching Ubuntu client-library sources
         if: runner.os == 'Linux'
         shell: bash
-        # A degraded Ubuntu mirror previously stalled this step for 144 minutes.
         timeout-minutes: 20
         run: |
           if [[ "${{ steps.ubuntu-sources.outputs.cache-hit }}" == true ]]; then
