@@ -367,7 +367,7 @@ wheels = [
 
 [[package]]
 name = "dpdfnet-mic-bridge"
-version = "0.6.2"
+version = "0.7.0"
 source = { editable = "." }
 dependencies = [
     { name = "dpdfnet-native", version = "0.1.1", source = { url = "https://github.com/perennialtech/DPDFNet/releases/download/v0.1.1/dpdfnet_native-0.1.1-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }, marker = "sys_platform == 'linux'" },
