@@ -318,3 +318,27 @@ def test_windows_desktop_recognizes_fully_renamed_cable_from_driver(monkeypatch)
         "microphones": [{"key": "mic-0", "name": "Microphone (USB)"}],
         "driver_ready": True,
     }
+
+
+@pytest.mark.parametrize("request_stop", [True, False])
+def test_windows_control_pipe_stops_on_request_or_eof(monkeypatch, request_stop):
+    import os
+    import threading
+
+    from dpdfnet_mic_bridge import desktop_process
+
+    monkeypatch.setattr(desktop_process.platform, "system", lambda: "Windows")
+    stop = threading.Event()
+    reader, writer = os.pipe()
+    with os.fdopen(reader) as pipe, os.fdopen(writer, "wb", buffering=0) as parent:
+        monkeypatch.setattr(sys, "stdin", pipe)
+        desktop_process._start_control_reader(stop)
+        assert not os.get_blocking(reader)
+        assert not stop.wait(0.1)
+        if request_stop:
+            parent.write(b"st")
+            assert not stop.wait(0.1)
+            parent.write(b"op\n")
+        else:
+            parent.close()
+        assert stop.wait(2)

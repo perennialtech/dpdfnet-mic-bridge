@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from contextlib import redirect_stdout
 import json
+import os
 from pathlib import Path
 import platform
 import queue
@@ -76,6 +77,40 @@ def desktop_inventory() -> dict:
     }
 
 
+def _start_control_reader(stop: threading.Event) -> None:
+    # On Windows a blocking stdin read can stall native DLL initialization
+    # (including NumPy) until the parent writes Stop. Keep the pipe idle
+    # between reads, including while the worker is importing its dependencies.
+    windows = platform.system() == "Windows"
+    if windows:
+        fd = sys.stdin.fileno()
+        os.set_blocking(fd, False)
+
+    def read_control():
+        try:
+            if windows:
+                pending = b""
+                while not stop.is_set():
+                    try:
+                        data = os.read(fd, 256)
+                    except BlockingIOError:
+                        stop.wait(0.05)
+                        continue
+                    if not data:  # Parent exited.
+                        break
+                    *lines, pending = (pending + data).split(b"\n")
+                    if any(line.strip() == b"stop" for line in lines):
+                        break
+            else:
+                for line in sys.stdin:
+                    if line.strip() == "stop":
+                        break
+        finally:
+            stop.set()
+
+    threading.Thread(target=read_control, name="desktop-control", daemon=True).start()
+
+
 def internal_command(argv: list[str]) -> int:
     # Frozen interpreters need an explicit encoding too: redirected Windows
     # streams can otherwise reject non-English microphone names.
@@ -95,7 +130,9 @@ def internal_command(argv: list[str]) -> int:
         result = app.exec()
         print("Desktop window smoke test passed.", flush=True)
         return result
-    if argv == ["_desktop-model-test"]:
+    if argv in (["_desktop-model-test"], ["_desktop-model-test", "--control-pipe"]):
+        if "--control-pipe" in argv:
+            _start_control_reader(threading.Event())
         from contextlib import closing
 
         import numpy as np
@@ -153,15 +190,7 @@ def internal_command(argv: list[str]) -> int:
         args.input = matches[0]["id"]
 
     stop = threading.Event()
-
-    def read_control():
-        # EOF also stops the engine if the desktop process crashes or closes.
-        for line in sys.stdin:
-            if line.strip() == "stop":
-                break
-        stop.set()
-
-    threading.Thread(target=read_control, name="desktop-control", daemon=True).start()
+    _start_control_reader(stop)
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
 
     # Reserve stdout for JSON events. Worker progress and diagnostics go to

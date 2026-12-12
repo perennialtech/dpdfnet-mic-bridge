@@ -3,17 +3,27 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
+import sys
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
     args = parser.parse_args()
+    command = [str(args.executable.resolve()), "_desktop-model-test"]
+    # Hold the write end open throughout inference, as QProcess does. Closing
+    # stdin on launch would hide Windows startup hangs in the control reader.
+    reader = writer = None
+    if sys.platform == "win32":
+        command.append("--control-pipe")
+        reader, writer = os.pipe()
     try:
         result = subprocess.run(
-            [str(args.executable.resolve()), "_desktop-model-test"],
+            command,
+            stdin=reader,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -26,6 +36,10 @@ def main() -> None:
             f"{args.executable}\nOutput before timeout: {exc.stdout!r}\n"
             f"Errors before timeout: {exc.stderr!r}"
         ) from exc
+    finally:
+        if reader is not None:
+            os.close(reader)
+            os.close(writer)
     print(result.stdout, end="")
     if result.stderr:
         print(result.stderr, end="")
