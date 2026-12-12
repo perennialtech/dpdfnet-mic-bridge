@@ -5,6 +5,8 @@ import os
 import platform
 import sys
 
+from . import CLI_NAME
+
 
 def build_parser() -> argparse.ArgumentParser:
     from .models import DEFAULT_MODEL, MODEL_SAMPLE_RATES
@@ -17,14 +19,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     windows = platform.system() == "Windows"
     parser = argparse.ArgumentParser(
-        description="Reduce microphone background noise with DPDFNet.",
-        epilog="Examples:\n  dpdfnet-mic-bridge\n  dpdfnet-mic-bridge devices\n  dpdfnet-mic-bridge run --input 15\n  dpdfnet-mic-bridge realtime status",
-        formatter_class=argparse.RawTextHelpFormatter,
+        prog=CLI_NAME,
+        description="Reduce microphone background noise with DPDFNet. With no arguments, open the desktop window.",
+        epilog=f"List microphones with '{CLI_NAME} devices', then select one with '{CLI_NAME} run --input ID'.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("desktop", help="open the desktop window")
     run = commands.add_parser(
-        "run", help="stream processed audio to a virtual microphone"
+        "run",
+        help="stream processed audio to a virtual microphone",
+        description="Stream processed audio until you press Ctrl+C. Use 'devices' to look up current IDs.",
     )
     devices = commands.add_parser(
         "devices",
@@ -41,7 +45,9 @@ def build_parser() -> argparse.ArgumentParser:
     actions = realtime.add_subparsers(dest="realtime_command", required=True)
     status = actions.add_parser("status", help="inspect realtime readiness")
     apply = actions.add_parser(
-        "apply", help="apply persistent OS realtime prerequisites"
+        "apply",
+        help="preview persistent system changes",
+        description="Preview persistent system changes. Applying them may require administrator privileges.",
     )
     for action in (status, apply):
         action.add_argument("--json", action="store_true", help="print JSON")
@@ -51,7 +57,7 @@ def build_parser() -> argparse.ArgumentParser:
             "--model",
             choices=sorted(MODEL_SAMPLE_RATES),
             default=DEFAULT_MODEL,
-            help=f"DPDFNet model (default: {DEFAULT_MODEL})",
+            help=f"choose dpdfnet2_48khz_hr for lower CPU use (default: {DEFAULT_MODEL})",
         )
 
     if windows:
@@ -90,12 +96,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--realtime",
         choices=REALTIME_MODE_CHOICES,
         default="off",
-        help="OS realtime tuning mode (default: off)",
+        help="try realtime scheduling with auto, require it with strict (default: off)",
     )
     run.add_argument(
         "--verbose", action="store_true", help="enable verbose DPDFNet model logging"
     )
-    apply.add_argument("--yes", action="store_true", help="perform modifications")
+    apply.add_argument(
+        "--yes",
+        action="store_true",
+        help="apply the changes instead of previewing them",
+    )
     for option, default in (
         ("rtprio", DEFAULT_LINUX_RTPRIO_LIMIT),
         ("nice", DEFAULT_LINUX_NICE),
@@ -105,13 +115,21 @@ def build_parser() -> argparse.ArgumentParser:
             f"--{option}",
             type=int,
             default=default,
-            help=f"Linux {option} limit to write (default: {default})",
+            help=(
+                argparse.SUPPRESS
+                if windows
+                else f"{option} limit to write (default: {default})"
+            ),
         )
     apply.add_argument(
-        "--no-power", action="store_true", help="skip Windows power-plan changes"
+        "--no-power",
+        action="store_true",
+        help="skip power plan changes" if windows else argparse.SUPPRESS,
     )
     apply.add_argument(
-        "--no-services", action="store_true", help="skip Windows service changes"
+        "--no-services",
+        action="store_true",
+        help="skip service changes" if windows else argparse.SUPPRESS,
     )
     return parser
 

@@ -1,3 +1,4 @@
+from pathlib import Path
 import os
 import sys
 
@@ -30,7 +31,7 @@ def test_window_has_no_basic_model_or_output_controls(monkeypatch):
     # Qt signal connections need a real callable, not unittest.mock objects.
     monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     window = BridgeWindow()
-    assert window.windowTitle() == "DPDFNet Mic Bridge"
+    assert window.windowTitle() == "dpdfnet-mic-bridge"
     assert not window.start.isEnabled()
     assert not window.stop.isEnabled()
     assert window.log.isHidden()
@@ -518,12 +519,17 @@ def test_log_survives_window_exit_and_rotates(monkeypatch, tmp_path, system):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setattr(sys, "platform", system)
-    folder = "DPDFNet Mic Bridge" if system == "win32" else "dpdfnet-mic-bridge"
-    log = tmp_path / folder / "bridge.log"
+    log = tmp_path / "dpdfnet-mic-bridge" / "bridge.log"
     log.parent.mkdir()
     log.write_bytes(b"x" * (512 * 1024))
 
+    opened = []
+    monkeypatch.setattr(desktop.QDesktopServices, "openUrl", opened.append)
+
     def discover(window):
+        window.show_diagnostics()
+        assert window.open_logs.isVisible()
+        window.open_logs.click()
         window.log_message("Starting 麦克风…")
         window.log_message("Audio failed.")
         window.close()
@@ -535,6 +541,7 @@ def test_log_survives_window_exit_and_rotates(monkeypatch, tmp_path, system):
     deadline.start(3000)
     assert desktop.desktop_main() == 0
     deadline.stop()
+    assert [Path(url.toLocalFile()) for url in opened] == [log.parent]
     assert log.with_suffix(".log.1").stat().st_size == 512 * 1024
     lines = log.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 2

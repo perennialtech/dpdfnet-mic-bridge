@@ -8,6 +8,7 @@ import threading
 import time
 from typing import Callable
 
+from .. import CLI_NAME
 from ..models import load_enhancer
 from ..realtime_env.runtime import process_tuning
 from ..realtime_env.types import RuntimeTuningRequest
@@ -147,7 +148,7 @@ def run_bridge(
         warnings.extend(tuning.warnings)
         if warnings:
             print("\nAudio warnings: " + ", ".join(warnings))
-            command = f"dpdfnet-mic-bridge run --model {args.model} --input {mic.id} --latency {args.latency}"
+            command = f"{CLI_NAME} run --model {args.model} --input {mic.id} --latency {args.latency}"
             if args.output is not None:
                 command += f" --output {playback.id}"
             print(

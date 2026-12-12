@@ -26,9 +26,8 @@ if sys.platform == "win32" and hasattr(os, "add_dll_directory"):
         if candidate.exists():
             dll_directories.append(os.add_dll_directory(str(candidate)))
 
-from dpdfnet_mic_bridge.app import (  # noqa: E402
-    main,
-)
+from dpdfnet_mic_bridge import APP_NAME  # noqa: E402
+from dpdfnet_mic_bridge.app import main  # noqa: E402
 
 exit_code = main()
 if exit_code and error_output is not None and error_output.getvalue().strip():
@@ -41,6 +40,6 @@ if exit_code and error_output is not None and error_output.getvalue().strip():
     ]
     message_box.restype = ctypes.c_int
     message_box(
-        None, error_output.getvalue()[:4000], "DPDFNet Mic Bridge could not start", 0x10
+        None, error_output.getvalue()[:4000], f"{APP_NAME} could not start", 0x10
     )
 raise SystemExit(exit_code)

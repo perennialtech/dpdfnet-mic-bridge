@@ -1,8 +1,15 @@
-"""DPDFNet microphone bridge, with no audio initialization at import time."""
+"""dpdfnet-mic-bridge loads audio libraries only when needed."""
 
 import os
 from pathlib import Path
 import sys
+
+APP_NAME = "dpdfnet-mic-bridge"
+CLI_NAME = (
+    f"{APP_NAME}-cli.exe"
+    if sys.platform == "win32" and getattr(sys, "frozen", False)
+    else APP_NAME
+)
 
 _dll_directories = []
 if sys.platform == "win32" and not getattr(sys, "frozen", False):

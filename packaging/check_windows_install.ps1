@@ -1,7 +1,11 @@
 param([Parameter(Mandatory=$true)][string]$Installer)
 $ErrorActionPreference = "Stop"
 $directory = Join-Path $env:RUNNER_TEMP "Bridge install test with spaces"
+$programs = [Environment]::GetFolderPath('Programs')
+$shortcut = Join-Path $programs 'dpdfnet-mic-bridge.lnk'
+$legacy = Join-Path $programs 'DPDFNet Mic Bridge.lnk'
 foreach ($iteration in 1..2) {
+    if ($iteration -eq 2) { Move-Item $shortcut $legacy }
     $taskChoices = Join-Path $env:RUNNER_TEMP "bridge-tasks-$iteration.ini"
     Remove-Item $taskChoices -ErrorAction SilentlyContinue
     $process = Start-Process -FilePath $Installer -ArgumentList @("/SAVEINF=`"$taskChoices`"", '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$directory`"") -Wait -PassThru
@@ -13,6 +17,7 @@ foreach ($iteration in 1..2) {
     } else {
         throw "Installer did not record tasks for run $iteration"
     }
+    if (-not (Test-Path $shortcut) -or (Test-Path $legacy)) { throw "Start menu shortcut migration failed" }
     $vendor = Join-Path $directory 'vendor\vbcable'
     foreach ($name in @('VBCABLE_Setup_x64.exe', 'vbMmeCable64_win10.inf', 'vbaudio_cable64_win10.cat', 'readme.txt')) {
         if (-not (Test-Path (Join-Path $vendor $name))) { throw "Bundled VB-CABLE is missing $name" }
@@ -29,4 +34,5 @@ foreach ($iteration in 1..2) {
 }
 $process = Start-Process -FilePath "$directory\unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw "Uninstall failed: $($process.ExitCode)" }
+if (Test-Path $shortcut) { throw 'Installer left a Start menu shortcut behind' }
 if (Test-Path $directory) { throw 'Installer left application files behind' }
