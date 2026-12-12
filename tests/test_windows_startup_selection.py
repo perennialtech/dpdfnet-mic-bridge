@@ -412,3 +412,78 @@ def test_cli_automatic_output_identifies_fully_renamed_cable(monkeypatch):
     assert (route.input_device_id, route.output_device_id) == (1, 2)
     assert route.app_microphone_name == "Conference Capture"
     assert route.input_was_auto_selected and route.output_was_auto_selected
+
+
+def test_bundled_windows_driver_pairs_standard_pin_even_when_named_speakers(
+    monkeypatch,
+):
+    from dpdfnet_mic_bridge import desktop_process
+    from dpdfnet_mic_bridge.audio import inventory as inventory_module
+    from dpdfnet_mic_bridge.audio.tags import infer_device_tags
+
+    # Standard VB-CABLE 3.3.1.7 reports two playback pins in one container.
+    # Neither the shared container nor the localized "Speakers" label proves
+    # which pin is the bridge output.
+    speaker = "{DFF21CE1-F70F-11D0-B917-00A0C9223196}"
+    line = "{DFF21FE3-F70F-11D0-B917-00A0C9223196}"
+    cable = {
+        "hostapi": 0,
+        "matching_device_id": "VBAudioVACWDM",
+        "container_id": "00000000-0000-0000-ffff-ffffffffffff",
+        "max_input_channels": 0,
+        "max_output_channels": 2,
+    }
+    devices = [
+        {**_inventory().devices[0], "stable_id": "usb"},
+        {
+            **cable,
+            "id": 2,
+            "name": "Speakers (USB)",
+            "matching_device_id": "USB\\Class_01",
+            "jack_subtype": speaker,
+        },
+        {
+            **cable,
+            "id": 10,
+            "name": "CABLE In 16 Ch (VB-Audio Virtual Cable)",
+            "jack_subtype": line,
+        },
+        {
+            **cable,
+            "id": 11,
+            "name": "Speakers (VB-Audio Virtual Cable)",
+            "device_description": "Speakers",
+            "jack_subtype": speaker,
+        },
+        {
+            **cable,
+            "id": 12,
+            "name": "CABLE Output (VB-Audio Virtual Cable)",
+            "jack_subtype": line,
+            "max_input_channels": 2,
+            "max_output_channels": 0,
+        },
+    ]
+    inventory = AudioInventory(hostapi_names=["Windows WASAPI"], devices=devices)
+    _setup(monkeypatch, inventory)
+    monkeypatch.setattr(inventory_module, "query_audio_inventory", lambda: inventory)
+    assert desktop_process.desktop_inventory() == {
+        "driver_ready": True,
+        "microphones": [{"key": "usb", "name": "Microphone (USB)"}],
+    }
+    assert "vb-cable-playback" not in infer_device_tags(devices[1])
+    assert "vb-cable-playback" not in infer_device_tags(devices[2])
+
+    def negotiate(**kwargs):
+        assert kwargs["output_device_id"] == 11
+        return (1, 2)
+
+    monkeypatch.setattr(config, "negotiate_full_duplex_channels", negotiate)
+    route = config.build_run_config(_args(), app_microphone_name=None)
+    assert route.output_device_id == 11
+    assert route.app_microphone_name == devices[4]["name"]
+
+    devices.pop(3)
+    assert not desktop_process.desktop_inventory()["driver_ready"]
+    with pytest.raises(ValueError, match="No VB-CABLE render endpoint"):
+        config.build_run_config(_args(), app_microphone_name=None)

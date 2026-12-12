@@ -6,6 +6,7 @@ import re
 
 _CABLE_ENDPOINT = re.compile(r"\bcable(?:-([a-d]))?\s+(input|output)\b", re.I)
 _CABLE_DRIVER = re.compile(r"\bcable(?:-|\s+)([a-d])\b", re.I)
+_KSNODETYPE_SPEAKER = "dff21ce1-f70f-11d0-b917-00a0c9223196"
 
 
 def vb_cable_family(device: str | dict, direction: str) -> str | None:
@@ -19,8 +20,23 @@ def vb_cable_family(device: str | dict, direction: str) -> str | None:
     if not isinstance(device, dict):
         return name_family
 
-    # User-visible Windows pin names are mutable. PortAudio's WASAPI
-    # IMMDevice property store exposes driver-owned metadata independently.
+    # The bundled VB-CABLE exposes two playback pins in the same container.
+    # Its standard pin can appear as "Speakers" in the Windows UI. Only use
+    # the speaker subtype with the exact hardware ID from the vendor INF.
+    if str(device.get("matching_device_id", "")).casefold() == "vbaudiovacwdm":
+        if name_family not in (None, ""):
+            return None
+        if direction == "output":
+            return "" if device.get("max_input_channels", 0) > 0 else None
+        if device.get("max_output_channels", 0) <= 0:
+            return None
+        subtype = str(device.get("jack_subtype", "")).strip("{}").casefold()
+        if not subtype:
+            return name_family
+        return "" if subtype == _KSNODETYPE_SPEAKER else None
+
+    # Older inventories and other cable families can expose driver metadata
+    # in the description instead.
     description = str(device.get("device_description", "")).casefold()
     manufacturer = str(device.get("manufacturer", "")).casefold()
     driver_is_cable = (

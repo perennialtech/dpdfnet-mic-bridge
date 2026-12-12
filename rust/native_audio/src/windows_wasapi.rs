@@ -58,11 +58,21 @@ const PKEY_MANUFACTURER: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
     pid: 13,
 };
+const PKEY_DEVICE_MATCHING_DEVICE_ID: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xa8b865dd_2e3d_4094_ad97_e593a70c75d6),
+    pid: 8,
+};
+const PKEY_AUDIO_ENDPOINT_JACK_SUBTYPE: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x1da5d803_d492_4edd_8c23_e0c0ffee7f0e),
+    pid: 8,
+};
 
 pub(crate) struct Metadata {
     pub(crate) container: Option<String>,
     pub(crate) description: Option<String>,
     pub(crate) manufacturer: Option<String>,
+    pub(crate) matching_device_id: Option<String>,
+    pub(crate) jack_subtype: Option<String>,
 }
 
 unsafe fn property(store: *mut c_void, key: &PROPERTYKEY) -> Option<String> {
@@ -124,6 +134,8 @@ pub(crate) fn device_metadata(device_index: i32) -> Option<Metadata> {
             container: property(store, &PKEY_CONTAINER),
             description: property(store, &PKEY_DESCRIPTION),
             manufacturer: property(store, &PKEY_MANUFACTURER),
+            matching_device_id: property(store, &PKEY_DEVICE_MATCHING_DEVICE_ID),
+            jack_subtype: property(store, &PKEY_AUDIO_ENDPOINT_JACK_SUBTYPE),
         };
         let store_vtbl = &**(store as *const *const PropertyStoreVtbl);
         (store_vtbl.base.Release)(store);

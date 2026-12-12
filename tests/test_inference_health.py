@@ -370,3 +370,58 @@ def test_health_transitions_have_monotonic_sequence_numbers():
             emitted.append(event)
     assert [event[0] for event in emitted] == ["degraded", "healthy", "degraded"]
     assert [event[2] for event in emitted] == [1, 2, 3]
+
+
+def test_native_stream_reserves_first_model_hop_without_stretching_speech():
+    from contextlib import closing
+
+    from dpdfnet_native.stream import StreamEnhancer
+
+    # One full-duplex callback consumes a block for each block it delivers.
+    block_size = 960
+    blocks = np.random.default_rng(64).normal(0, 0.05, (8, block_size)).astype("f")
+
+    class Engine:
+        depth = 0
+
+        def __init__(self):
+            self.input = iter(blocks)
+            self.output = []
+
+        def target_output_queue_frames(self):
+            return 2 * block_size
+
+        def output_queue_depth(self):
+            return self.depth
+
+        def read_input_into(self, dest, timeout_ms):
+            block = next(self.input, None)
+            if block is None:
+                return False
+            self.depth -= block_size
+            dest[:] = block
+            return True
+
+        def write_output(self, block):
+            self.depth += block.size
+            self.output.append(block.copy())
+            return True
+
+        def is_active(self):
+            return False
+
+    engine = Engine()
+    with closing(StreamEnhancer(model="dpdfnet8_48khz_hr")) as enhancer:
+        expected = enhancer.process(blocks.ravel(), sample_rate=48000)
+        assert len(expected) == blocks.size - enhancer.hop_size
+        enhancer.reset()
+        worker = EnhancementWorker(
+            engine, enhancer, sample_rate=48000, block_size=block_size
+        )
+        worker._run()
+        assert worker.failure is None
+        assert worker.output_frames == worker.input_frames == blocks.size
+        prefix = engine.target_output_queue_frames() + enhancer.hop_size
+        np.testing.assert_array_equal(
+            np.concatenate(engine.output), np.pad(expected, (prefix, 0))
+        )

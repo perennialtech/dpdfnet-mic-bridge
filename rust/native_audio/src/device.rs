@@ -139,6 +139,12 @@ pub fn query_audio_inventory(py: Python<'_>) -> PyResult<Py<PyDict>> {
                     if let Some(value) = metadata.manufacturer {
                         item.set_item("manufacturer", value)?;
                     }
+                    if let Some(value) = metadata.matching_device_id {
+                        item.set_item("matching_device_id", value)?;
+                    }
+                    if let Some(value) = metadata.jack_subtype {
+                        item.set_item("jack_subtype", value)?;
+                    }
                 }
             }
         }
