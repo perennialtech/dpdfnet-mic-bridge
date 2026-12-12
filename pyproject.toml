@@ -1,6 +1,6 @@
 [project]
 name = "dpdfnet-mic-bridge"
-version = "0.6.1"
+version = "0.6.2"
 description = "Reduce microphone noise locally on Windows and Linux with DPDFNet"
 readme = "README.md"
 requires-python = ">=3.12"
