@@ -39,7 +39,7 @@ jobs:
           candidate_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .head_sha)"
           # The release commit may differ in documentation and CI configuration only.
           git diff --exit-code "$candidate_sha" HEAD -- . \
-            ':(exclude).github' ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
+            ':(exclude).github' ':(exclude)README.md' ':(exclude)AGENTS.md' \
             ':(exclude)packaging/prepare_release_sources.py'
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; refusing to overwrite." >&2
