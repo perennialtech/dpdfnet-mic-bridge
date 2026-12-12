@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+from ctypes import wintypes
 import subprocess
 from dataclasses import dataclass
 
@@ -62,9 +63,13 @@ def _run(
 def apply_process_priority() -> AppliedAction:
     try:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        # The current-process pseudo-handle is pointer-sized on x64.
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.SetPriorityClass.restype = wintypes.BOOL
         handle = kernel32.GetCurrentProcess()
         ok = kernel32.SetPriorityClass(handle, HIGH_PRIORITY_CLASS)
-        error = ctypes.get_last_error()
+        error = 0 if ok else ctypes.get_last_error()
     except Exception as exc:
         return AppliedAction(
             id="windows.process_priority",
