@@ -15,8 +15,7 @@ platform.system = lambda: 'Windows'
 sys.modules['resource'] = None
 import dpdfnet_mic_bridge
 import dpdfnet_mic_bridge.app
-import dpdfnet_mic_bridge.realtime_env.cli
-import dpdfnet_mic_bridge.realtime_env.runtime
+import dpdfnet_mic_bridge.realtime_env.windows
 import dpdfnet_mic_bridge.bridge.runner
 assert 'dpdfnet_mic_bridge.realtime_env.linux' not in sys.modules
 """

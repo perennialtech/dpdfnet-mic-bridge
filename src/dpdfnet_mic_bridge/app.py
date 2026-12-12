@@ -10,11 +10,10 @@ from . import CLI_NAME
 
 def build_parser() -> argparse.ArgumentParser:
     from .models import DEFAULT_MODEL, MODEL_SAMPLE_RATES
-    from .realtime_env.types import (
+    from .realtime_env import (
         DEFAULT_LINUX_MEMLOCK_KB,
         DEFAULT_LINUX_NICE,
         DEFAULT_LINUX_RTPRIO_LIMIT,
-        REALTIME_MODE_CHOICES,
     )
 
     windows = platform.system() == "Windows"
@@ -94,7 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     run.add_argument(
         "--realtime",
-        choices=REALTIME_MODE_CHOICES,
+        choices=("auto", "strict", "off"),
         default="off",
         help=(
             "auto and strict request Pro Audio for WASAPI. Strict also requires "
@@ -170,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
 
             return devices_command(args)
         if args.command == "realtime":
-            from .realtime_env.cli import realtime_command
+            from .realtime_env import realtime_command
 
             return realtime_command(args)
         raise ValueError("Run the desktop command without extra options.")

@@ -10,8 +10,6 @@ from typing import Callable
 
 from .. import CLI_NAME
 from ..models import load_enhancer
-from ..realtime_env.runtime import process_tuning
-from ..realtime_env.types import RuntimeTuningRequest
 
 
 def _check_callback(stats: dict):
@@ -46,8 +44,9 @@ def run_bridge(
     from .config import open_route
     from .worker import EnhancementWorker
 
-    request = RuntimeTuningRequest(mode=args.realtime)
-    with process_tuning(request) as tuning:
+    from ..realtime_env.windows import process_tuning
+
+    with process_tuning(args.realtime) as tuning:
         print("Checking microphone and virtual cable route...", flush=True)
         route = open_route(args, query_audio_inventory())
         engine = route.engine
@@ -92,7 +91,7 @@ def run_bridge(
                 enhancer,
                 sample_rate=route.sample_rate,
                 block_size=route.block_size,
-                realtime_request=request,
+                realtime=args.realtime,
                 on_health=on_health,
             )
             print("Starting native audio...", flush=True)

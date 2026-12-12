@@ -9,11 +9,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from ..realtime_env.threading import (
-    close_thread_realtime_context,
-    configure_realtime_worker_thread,
-)
-from ..realtime_env.types import RuntimeTuningRequest, ThreadTuningResult
+from ..realtime_env.windows import worker_tuning
 from .health import HealthWatchdog, InferenceHealth
 
 
@@ -30,7 +26,7 @@ class EnhancementWorker:
         *,
         sample_rate: int,
         block_size: int,
-        realtime_request: RuntimeTuningRequest | None = None,
+        realtime: str = "off",
         read_timeout_ms: int = 100,
         on_health: Callable[[str, float, int], None] | None = None,
     ) -> None:
@@ -40,7 +36,7 @@ class EnhancementWorker:
         self._block_size = block_size
         self._read_timeout_ms = read_timeout_ms
         self._block_seconds = float(block_size) / float(sample_rate)
-        self._realtime_request = realtime_request or RuntimeTuningRequest(mode="off")
+        self._realtime = realtime
         self._health = InferenceHealth() if on_health is not None else None
         self._on_health = on_health
         self._watchdog = HealthWatchdog(self._health, on_health)
@@ -51,7 +47,7 @@ class EnhancementWorker:
         self._stop = threading.Event()
         self.failure: BaseException | None = None
         self._thread: threading.Thread | None = None
-        self._thread_tuning_result: ThreadTuningResult | None = None
+        self._warnings = ()
 
         self.input_blocks = 0
         self.input_frames = 0
@@ -108,11 +104,9 @@ class EnhancementWorker:
             ("worker_deadline_misses", self.deadline_misses),
         )
         lines = [f"{name}={count}" for name, count in pairs if count]
-        if self._thread_tuning_result is not None:
-            lines.extend(
-                f"realtime_worker={line}"
-                for line in self._thread_tuning_result.warning_lines
-            )
+        lines.extend(
+            f"realtime_worker=realtime_worker: {line}" for line in self._warnings
+        )
         return lines
 
     def metrics_line(self) -> str:
@@ -129,89 +123,82 @@ class EnhancementWorker:
 
     def _run(self) -> None:
         try:
-            self._thread_tuning_result = configure_realtime_worker_thread(
-                self._realtime_request
-            )
-            self._thread_tuning_result.ensure(
-                self._realtime_request.mode, "worker thread realtime setup"
-            )
-
-            target = self._engine.target_output_queue_frames()
-            for start in range(0, target, self._block_size):
-                if self._stop.is_set() or not self._engine.write_output(
-                    self._scratch[: min(self._block_size, target - start)]
-                ):
-                    break
-
-            while not self._stop.is_set():
-                have_input = self._engine.read_input_into(
-                    self._input_buffer,
-                    self._read_timeout_ms,
-                )
-
-                if not have_input:
-                    if self._stop.is_set() or not self._engine.is_active():
-                        return
-                    continue
-
-                np.nan_to_num(
-                    self._input_buffer, copy=False, nan=0.0, posinf=0.0, neginf=0.0
-                )
-                np.clip(self._input_buffer, -1.0, 1.0, out=self._input_buffer)
-
-                self.input_blocks += 1
-                self.input_frames += int(self._input_buffer.size)
-
-                if self._health is not None:
-                    self._health.begin_inference()
-                start = time.perf_counter()
-                enhanced = self._enhancer.process(
-                    self._input_buffer,
-                    sample_rate=self._sample_rate,
-                )
-                elapsed = time.perf_counter() - start
-                self._record_process_time(elapsed)
-
-                output_block = np.ascontiguousarray(enhanced, dtype=np.float32).reshape(
-                    -1
-                )
-                if output_block.size == 0:
-                    self.empty_output_blocks += 1
-                    continue
-
-                if self.input_blocks == 1 and output_block.size < self._block_size:
-                    # The causal model buffers one hop. Supply that initial
-                    # silence once so queue correction doesn't duplicate a
-                    # sample in every block for the first 9.6 seconds.
-                    self._scratch[
-                        self._block_size - output_block.size : self._block_size
-                    ] = output_block
-                    output_block = self._scratch[: self._block_size]
-
-                # The callback clamps and sanitizes output as it expands mono.
-                # A ring write accepts the full corrected block atomically.
-                depth = self._engine.output_queue_depth()
-                if depth > target + self._block_size and output_block.size > 1:
-                    output_block = output_block[1:]
-                elif depth + output_block.size < target:
-                    size = output_block.size
-                    self._scratch[:size] = output_block
-                    self._scratch[size] = output_block[-1]
-                    output_block = self._scratch[: size + 1]
-
-                self.output_frames += output_block.size
-                if self._stop.is_set():
-                    return
-                if not self._engine.write_output(output_block):
-                    if not self._engine.is_active():
-                        return
-                    self.output_write_failures += 1
-
+            with worker_tuning(self._realtime) as tuning:
+                self._warnings = tuning.warnings
+                self._stream()
         except Exception as exc:
             if not self._stop.is_set():
                 self.failure = exc
-        finally:
-            close_thread_realtime_context()
+
+    def _stream(self):
+        target = self._engine.target_output_queue_frames()
+        for start in range(0, target, self._block_size):
+            if self._stop.is_set() or not self._engine.write_output(
+                self._scratch[: min(self._block_size, target - start)]
+            ):
+                break
+
+        while not self._stop.is_set():
+            have_input = self._engine.read_input_into(
+                self._input_buffer,
+                self._read_timeout_ms,
+            )
+
+            if not have_input:
+                if self._stop.is_set() or not self._engine.is_active():
+                    return
+                continue
+
+            np.nan_to_num(
+                self._input_buffer, copy=False, nan=0.0, posinf=0.0, neginf=0.0
+            )
+            np.clip(self._input_buffer, -1.0, 1.0, out=self._input_buffer)
+
+            self.input_blocks += 1
+            self.input_frames += int(self._input_buffer.size)
+
+            if self._health is not None:
+                self._health.begin_inference()
+            start = time.perf_counter()
+            enhanced = self._enhancer.process(
+                self._input_buffer,
+                sample_rate=self._sample_rate,
+            )
+            elapsed = time.perf_counter() - start
+            self._record_process_time(elapsed)
+
+            output_block = np.ascontiguousarray(enhanced, dtype=np.float32).reshape(-1)
+            if output_block.size == 0:
+                self.empty_output_blocks += 1
+                continue
+
+            if self.input_blocks == 1 and output_block.size < self._block_size:
+                # The causal model buffers one hop. Supply that initial
+                # silence once so queue correction doesn't duplicate a
+                # sample in every block for the first 9.6 seconds.
+                self._scratch[
+                    self._block_size - output_block.size : self._block_size
+                ] = output_block
+                output_block = self._scratch[: self._block_size]
+
+            # The callback clamps and sanitizes output as it expands mono.
+            # A ring write accepts the full corrected block atomically.
+            depth = self._engine.output_queue_depth()
+            if depth > target + self._block_size and output_block.size > 1:
+                output_block = output_block[1:]
+            elif depth + output_block.size < target:
+                size = output_block.size
+                self._scratch[:size] = output_block
+                self._scratch[size] = output_block[-1]
+                output_block = self._scratch[: size + 1]
+
+            self.output_frames += output_block.size
+            if self._stop.is_set():
+                return
+            if not self._engine.write_output(output_block):
+                if not self._engine.is_active():
+                    return
+                self.output_write_failures += 1
 
     def _record_process_time(self, elapsed: float) -> None:
         self.process_blocks += 1

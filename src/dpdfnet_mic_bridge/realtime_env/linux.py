@@ -1,374 +1,238 @@
-"""Linux realtime environment helpers."""
-
-from __future__ import annotations
+"""Linux scheduling, memory locking and persistent PAM limits."""
 
 import ctypes
 import getpass
 import glob
 import os
+from pathlib import Path
 import resource
 import shutil
 import subprocess
 import tempfile
-from pathlib import Path
 
-from .types import (
+from . import (
     AppliedAction,
     CheckResult,
-    PersistentApplyRequest,
     TuningResult,
+    command_evidence,
+    DEFAULT_LINUX_NICE as NICE,
+    DEFAULT_LINUX_MEMLOCK_KB,
 )
 
 LIMITS_PATH = Path("/etc/security/limits.d/95-dpdfnet-mic-bridge.conf")
-_MCL_CURRENT = 1
-_MCL_FUTURE = 2
+LIMITS_FIX = (
+    "run `dpdfnet-mic-bridge realtime apply --yes` and start a new login session"
+)
+MEMLOCK = DEFAULT_LINUX_MEMLOCK_KB * 1024
+MCL_CURRENT = 1
+GOVERNORS = "/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor"
+GOVERNOR = ("linux.cpu_governor", "Linux CPU governor")
+PAM = ("linux.pam_limits", "Linux PAM realtime limits")
 
 
-def _first_line(text: str) -> str:
-    stripped = text.strip()
-    return stripped.splitlines()[0] if stripped else ""
-
-
-def _run(
-    command: list[str], *, timeout: float = 2.0
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
-
-
-def _rlimit_bytes(value: int) -> int | None:
-    if value == resource.RLIM_INFINITY:
-        return None
-    return int(value)
-
-
-def check_nice_limit(target_nice: int) -> CheckResult:
-    try:
-        current_nice = os.getpriority(os.PRIO_PROCESS, 0)
-    except (AttributeError, OSError):
-        current_nice = None
-
-    try:
-        soft, hard = resource.getrlimit(resource.RLIMIT_NICE)
-    except (AttributeError, OSError) as exc:
-        return CheckResult(
-            id="linux.nice_limit",
-            title="Linux nice priority limit",
-            status="warning",
-            severity="warning",
-            detail=f"could not inspect RLIMIT_NICE: {exc}",
-            fix="grant CAP_SYS_NICE or configure PAM limits if priority setup fails",
-            evidence={"target_nice": target_nice, "current_nice": current_nice},
-        )
-
-    required_rlimit = max(0, 20 - target_nice)
-    unlimited = soft == resource.RLIM_INFINITY
-    sufficient = (
-        unlimited
-        or soft >= required_rlimit
-        or (current_nice is not None and current_nice <= target_nice)
-    )
-    status = "ok" if sufficient else "failed"
-    severity = "info" if sufficient else "critical"
-    detail = (
-        f"current nice {current_nice}, target {target_nice}"
-        if current_nice is not None
-        else f"target nice {target_nice}"
-    )
-
-    return CheckResult(
-        id="linux.nice_limit",
-        title="Linux nice priority limit",
-        status=status,
-        severity=severity,
-        detail=detail,
-        fix=(
-            None
-            if sufficient
-            else "run `dpdfnet-mic-bridge realtime apply --yes` and start a new login session"
-        ),
-        evidence={
-            "soft": soft,
-            "hard": hard,
-            "required_rlimit": required_rlimit,
-            "target_nice": target_nice,
-            "current_nice": current_nice,
-        },
-    )
-
-
-def apply_process_priority(nice_value: int) -> AppliedAction:
+def check_nice_limit() -> CheckResult:
+    label = ("linux.nice_limit", "Linux nice priority limit")
     try:
         current = os.getpriority(os.PRIO_PROCESS, 0)
-    except AttributeError:
-        current = os.nice(0)
-    except OSError as exc:
-        return AppliedAction(
-            id="linux.process_priority",
-            title="Linux process priority",
-            status="failed",
-            detail=f"could not read current nice value: {exc}",
-            evidence={"errno": getattr(exc, "errno", None), "target_nice": nice_value},
-        )
-
-    if current <= nice_value:
-        return AppliedAction(
-            id="linux.process_priority",
-            title="Linux process priority",
-            status="applied",
-            detail=f"process already at nice {current}",
-            evidence={"current_nice": current, "target_nice": nice_value},
-        )
-
+    except OSError:
+        current = None
+    evidence = {"target_nice": NICE, "current_nice": current}
     try:
-        if hasattr(os, "setpriority"):
-            os.setpriority(os.PRIO_PROCESS, 0, nice_value)
-        else:
-            os.nice(nice_value - current)
-        reached = (
-            os.getpriority(os.PRIO_PROCESS, 0)
-            if hasattr(os, "getpriority")
-            else os.nice(0)
-        )
-    except PermissionError as exc:
-        return AppliedAction(
-            id="linux.process_priority",
-            title="Linux process priority",
-            status="failed",
-            detail=f"permission denied while setting nice {nice_value}",
-            evidence={
-                "errno": exc.errno,
-                "current_nice": current,
-                "target_nice": nice_value,
-            },
-        )
+        soft, hard = resource.getrlimit(resource.RLIMIT_NICE)
     except OSError as exc:
-        return AppliedAction(
-            id="linux.process_priority",
-            title="Linux process priority",
-            status="failed",
-            detail=f"could not set nice {nice_value}: {exc}",
-            evidence={
-                "errno": exc.errno,
-                "current_nice": current,
-                "target_nice": nice_value,
-            },
-        )
-
-    status = "applied" if reached <= nice_value else "failed"
-    return AppliedAction(
-        id="linux.process_priority",
-        title="Linux process priority",
-        status=status,
-        detail=f"process nice is {reached}",
-        evidence={
-            "previous_nice": current,
-            "current_nice": reached,
-            "target_nice": nice_value,
-        },
-    )
-
-
-def check_memlock_limit(required_kb: int) -> CheckResult:
-    required_bytes = int(required_kb) * 1024
-    try:
-        soft, hard = resource.getrlimit(resource.RLIMIT_MEMLOCK)
-    except (AttributeError, OSError) as exc:
         return CheckResult(
-            id="linux.memlock_limit",
-            title="Linux memory lock limit",
-            status="failed",
-            severity="critical",
-            detail=f"could not inspect RLIMIT_MEMLOCK: {exc}",
-            fix="configure memlock through PAM limits or systemd user limits",
-            evidence={"required_bytes": required_bytes},
+            *label,
+            "warning",
+            "warning",
+            f"could not inspect RLIMIT_NICE: {exc}",
+            "grant CAP_SYS_NICE or configure PAM limits if priority setup fails",
+            evidence,
         )
 
-    soft_bytes = _rlimit_bytes(soft)
-    hard_bytes = _rlimit_bytes(hard)
-    sufficient = soft == resource.RLIM_INFINITY or soft >= required_bytes
-
+    required = 20 - NICE
+    ok = (
+        soft == resource.RLIM_INFINITY
+        or soft >= required
+        or (current is not None and current <= NICE)
+    )
+    detail = (
+        f"target nice {NICE}"
+        if current is None
+        else f"current nice {current}, target {NICE}"
+    )
     return CheckResult(
-        id="linux.memlock_limit",
-        title="Linux memory lock limit",
-        status="ok" if sufficient else "failed",
-        severity="info" if sufficient else "critical",
-        detail=(
+        *label,
+        "ok" if ok else "failed",
+        "info" if ok else "critical",
+        detail,
+        None if ok else LIMITS_FIX,
+        dict(evidence, soft=soft, hard=hard, required_rlimit=required),
+    )
+
+
+def ensure_runtime(mode, context, check, action_id, title, error):
+    actions = (AppliedAction(action_id, title, "failed", error),) if error else ()
+    TuningResult((check,), actions).ensure(mode, context)
+
+
+def apply_process_priority(mode: str):
+    if os.geteuid() == 0:
+        if mode == "strict":
+            raise RuntimeError("Use strict realtime mode as a normal user.")
+        return
+
+    check = check_nice_limit()
+    current = check.evidence["current_nice"]
+    error = None
+    try:
+        if current is None:
+            current = os.getpriority(os.PRIO_PROCESS, 0)
+        if current > NICE:
+            os.setpriority(os.PRIO_PROCESS, 0, NICE)
+            reached = os.getpriority(os.PRIO_PROCESS, 0)
+            if reached > NICE:
+                error = f"process nice is {reached}"
+    except OSError as exc:
+        if current is None:
+            error = f"could not read current nice value: {exc}"
+        elif isinstance(exc, PermissionError):
+            error = f"permission denied while setting nice {NICE}"
+        else:
+            error = f"could not set nice {NICE}: {exc}"
+    ensure_runtime(
+        mode,
+        "process realtime setup",
+        check,
+        "linux.process_priority",
+        "Linux process priority",
+        error,
+    )
+
+
+def check_memlock_limit() -> CheckResult:
+    label = ("linux.memlock_limit", "Linux memory lock limit")
+    try:
+        soft, hard = resource.getrlimit(resource.RLIMIT_MEMLOCK)
+    except OSError as exc:
+        return CheckResult(
+            *label,
+            "failed",
+            "critical",
+            f"could not inspect RLIMIT_MEMLOCK: {exc}",
+            "configure memlock through PAM limits or systemd user limits",
+            {"required_bytes": MEMLOCK},
+        )
+    ok = soft == resource.RLIM_INFINITY or soft >= MEMLOCK
+    return CheckResult(
+        *label,
+        "ok" if ok else "failed",
+        "info" if ok else "critical",
+        (
             "memlock soft limit is sufficient"
-            if sufficient
-            else f"memlock soft limit {soft_bytes} bytes is below required {required_bytes} bytes"
+            if ok
+            else f"memlock soft limit {soft} bytes is below required {MEMLOCK} bytes"
         ),
-        fix=(
-            None
-            if sufficient
-            else "run `dpdfnet-mic-bridge realtime apply --yes` and start a new login session"
-        ),
-        evidence={
-            "soft_bytes": soft_bytes,
-            "hard_bytes": hard_bytes,
-            "required_bytes": required_bytes,
+        None if ok else LIMITS_FIX,
+        {
+            "soft_bytes": None if soft == resource.RLIM_INFINITY else soft,
+            "hard_bytes": None if hard == resource.RLIM_INFINITY else hard,
+            "required_bytes": MEMLOCK,
         },
     )
 
 
-def lock_current_process_memory(required_kb: int) -> AppliedAction:
+def lock_memory_after_model_load(mode: str):
     if os.geteuid() == 0:
-        return AppliedAction(
-            id="linux.memory_lock",
-            title="Linux memory locking",
-            status="skipped",
-            detail="skipped mlockall while running as root; run the bridge as a normal user after realtime apply",
-            evidence={"effective_uid": 0},
-        )
-
-    required_bytes = int(required_kb) * 1024
+        return
+    check = check_memlock_limit()
+    error = None
     try:
         soft, hard = resource.getrlimit(resource.RLIMIT_MEMLOCK)
-        if soft != resource.RLIM_INFINITY and soft < required_bytes:
-            if hard == resource.RLIM_INFINITY:
-                new_soft = required_bytes
-            else:
-                new_soft = min(hard, required_bytes)
-            if new_soft > soft:
-                resource.setrlimit(resource.RLIMIT_MEMLOCK, (new_soft, hard))
+        target = MEMLOCK if hard == resource.RLIM_INFINITY else min(hard, MEMLOCK)
+        if soft != resource.RLIM_INFINITY and soft < target:
+            resource.setrlimit(resource.RLIMIT_MEMLOCK, (target, hard))
     except (ValueError, OSError) as exc:
-        return AppliedAction(
-            id="linux.memory_lock",
-            title="Linux memory locking",
-            status="failed",
-            detail=f"could not raise RLIMIT_MEMLOCK: {exc}",
-            evidence={
-                "required_bytes": required_bytes,
-                "errno": getattr(exc, "errno", None),
-            },
-        )
-
-    try:
-        libc = ctypes.CDLL("libc.so.6", use_errno=True)
-        rc = libc.mlockall(_MCL_CURRENT)
-        if rc != 0:
-            err = ctypes.get_errno()
-            return AppliedAction(
-                id="linux.memory_lock",
-                title="Linux memory locking",
-                status="failed",
-                detail=f"mlockall failed with errno {err}",
-                evidence={"errno": err, "required_bytes": required_bytes},
-            )
-    except Exception as exc:
-        return AppliedAction(
-            id="linux.memory_lock",
-            title="Linux memory locking",
-            status="failed",
-            detail=f"mlockall unavailable: {exc}",
-            evidence={"required_bytes": required_bytes},
-        )
-
-    return AppliedAction(
-        id="linux.memory_lock",
-        title="Linux memory locking",
-        status="applied",
-        detail="locked current and future process memory",
-        evidence={"required_bytes": required_bytes},
+        error = f"could not raise RLIMIT_MEMLOCK: {exc}"
+    else:
+        try:
+            if ctypes.CDLL("libc.so.6", use_errno=True).mlockall(MCL_CURRENT):
+                error = f"mlockall failed with errno {ctypes.get_errno()}"
+        except (AttributeError, OSError) as exc:
+            error = f"mlockall unavailable: {exc}"
+    ensure_runtime(
+        mode,
+        "memory locking",
+        check,
+        "linux.memory_lock",
+        "Linux memory locking",
+        error,
     )
 
 
 def check_cpu_governor() -> CheckResult:
-    paths = glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor")
-    if not paths:
-        return CheckResult(
-            id="linux.cpu_governor",
-            title="Linux CPU governor",
-            status="not_applicable",
-            severity="info",
-            detail="CPU governor files are not visible",
-            evidence={},
-        )
-
-    governors: dict[str, str] = {}
-    for path in paths:
+    governors = {}
+    for path in glob.glob(GOVERNORS):
         try:
             governors[path] = Path(path).read_text(encoding="utf-8").strip()
         except OSError:
             governors[path] = "<unreadable>"
-
-    non_performance = {
-        path: value for path, value in governors.items() if value != "performance"
-    }
+    if not governors:
+        return CheckResult(
+            *GOVERNOR, "not_applicable", "info", "CPU governor files are not visible"
+        )
+    ok = all(value == "performance" for value in governors.values())
     return CheckResult(
-        id="linux.cpu_governor",
-        title="Linux CPU governor",
-        status="ok" if not non_performance else "warning",
-        severity="info" if not non_performance else "warning",
-        detail=(
+        *GOVERNOR,
+        "ok" if ok else "warning",
+        "info" if ok else "warning",
+        (
             "CPU governor is performance"
-            if not non_performance
+            if ok
             else "some CPUs are not using performance governor"
         ),
-        fix=(
-            None
-            if not non_performance
-            else "run `dpdfnet-mic-bridge realtime apply --yes` as root"
-        ),
-        evidence={"governors": governors},
+        None if ok else "run `dpdfnet-mic-bridge realtime apply --yes` as root",
+        {"governors": governors},
     )
 
 
+def checks():
+    return check_nice_limit(), check_memlock_limit(), check_cpu_governor()
+
+
 def apply_cpu_governor_performance() -> AppliedAction:
-    if shutil.which("powerprofilesctl") is not None:
+    if shutil.which("powerprofilesctl"):
+        command = ["powerprofilesctl", "set", "performance"]
         try:
-            completed = _run(["powerprofilesctl", "set", "performance"], timeout=5.0)
+            result = subprocess.run(command, capture_output=True, text=True, timeout=5)
         except (OSError, subprocess.SubprocessError) as exc:
-            return AppliedAction(
-                id="linux.cpu_governor",
-                title="Linux CPU governor",
-                status="failed",
-                detail=f"powerprofilesctl failed: {exc}",
-                evidence={},
-            )
+            return AppliedAction(*GOVERNOR, "failed", f"powerprofilesctl failed: {exc}")
         return AppliedAction(
-            id="linux.cpu_governor",
-            title="Linux CPU governor",
-            status="applied" if completed.returncode == 0 else "failed",
-            detail=(
-                "requested performance power profile"
-                if completed.returncode == 0
-                else "powerprofilesctl failed"
+            *GOVERNOR,
+            "failed" if result.returncode else "applied",
+            (
+                "powerprofilesctl failed"
+                if result.returncode
+                else "requested performance power profile"
             ),
-            evidence={
-                "command": "powerprofilesctl set performance",
-                "returncode": completed.returncode,
-                "stdout": _first_line(completed.stdout),
-                "stderr": _first_line(completed.stderr),
-            },
+            {"command": " ".join(command), **command_evidence(result)},
         )
 
-    paths = glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor")
+    paths = glob.glob(GOVERNORS)
     if not paths:
         return AppliedAction(
-            id="linux.cpu_governor",
-            title="Linux CPU governor",
-            status="not_applicable",
-            detail="CPU governor files are not visible",
-            evidence={},
+            *GOVERNOR, "not_applicable", "CPU governor files are not visible"
         )
-
-    failures: list[str] = []
+    failures = []
     for path in paths:
         try:
             Path(path).write_text("performance\n", encoding="utf-8")
         except OSError as exc:
             failures.append(f"{path}: {exc}")
-
     return AppliedAction(
-        id="linux.cpu_governor",
-        title="Linux CPU governor",
-        status="applied" if not failures else "failed",
-        detail=(
-            "set CPU governors to performance"
-            if not failures
-            else "; ".join(failures[:3])
-        ),
-        evidence={"paths": paths, "failure_count": len(failures)},
+        *GOVERNOR,
+        "failed" if failures else "applied",
+        "; ".join(failures[:3]) if failures else "set CPU governors to performance",
+        {"paths": paths, "failure_count": len(failures)},
     )
 
 
@@ -384,93 +248,68 @@ def render_pam_limits_content(
     )
 
 
-def _target_username() -> str:
-    return os.environ.get("SUDO_USER") or getpass.getuser()
-
-
-def _write_managed_limits_file(content: str) -> AppliedAction:
+def write_limits(content: str) -> AppliedAction:
+    evidence = {"path": str(LIMITS_PATH)}
     try:
         LIMITS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        fd, temp_name = tempfile.mkstemp(
-            prefix=".95-dpdfnet-mic-bridge.", dir=str(LIMITS_PATH.parent), text=True
-        )
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with tempfile.NamedTemporaryFile(
+            mode="w", dir=LIMITS_PATH.parent, encoding="utf-8", delete_on_close=False
+        ) as handle:
             handle.write(content)
-        os.chmod(temp_name, 0o644)
-        os.replace(temp_name, LIMITS_PATH)
-        os.chmod(LIMITS_PATH, 0o644)
-        read_back = LIMITS_PATH.read_text(encoding="utf-8")
+            handle.close()
+            os.chmod(handle.name, 0o644)
+            os.replace(handle.name, LIMITS_PATH)
+        if LIMITS_PATH.read_text(encoding="utf-8") != content:
+            return AppliedAction(
+                *PAM,
+                "failed",
+                f"verification readback differed for {LIMITS_PATH}",
+                evidence,
+            )
     except OSError as exc:
         return AppliedAction(
-            id="linux.pam_limits",
-            title="Linux PAM realtime limits",
-            status="failed",
-            detail=f"could not write {LIMITS_PATH}: {exc}",
-            evidence={"errno": exc.errno, "path": str(LIMITS_PATH)},
+            *PAM,
+            "failed",
+            f"could not write {LIMITS_PATH}: {exc}",
+            dict(evidence, errno=exc.errno),
         )
-
-    if read_back != content:
-        return AppliedAction(
-            id="linux.pam_limits",
-            title="Linux PAM realtime limits",
-            status="failed",
-            detail=f"verification readback differed for {LIMITS_PATH}",
-            evidence={"path": str(LIMITS_PATH)},
-        )
-
     return AppliedAction(
-        id="linux.pam_limits",
-        title="Linux PAM realtime limits",
-        status="applied",
-        detail=f"wrote {LIMITS_PATH}; start a new login session for limits to apply",
-        evidence={"path": str(LIMITS_PATH)},
+        *PAM,
+        "applied",
+        f"wrote {LIMITS_PATH}; start a new login session for limits to apply",
+        evidence,
     )
 
 
-def apply_persistent_setup(request: PersistentApplyRequest) -> TuningResult:
-    username = _target_username()
+def apply_persistent_setup(args) -> TuningResult:
     content = render_pam_limits_content(
-        username,
-        rtprio=request.linux_rtprio,
-        nice=request.linux_nice,
-        memlock_kb=request.linux_memlock_kb,
+        os.environ.get("SUDO_USER") or getpass.getuser(),
+        rtprio=args.rtprio,
+        nice=args.nice,
+        memlock_kb=args.memlock_kb,
     )
-    checks = (check_cpu_governor(),)
-    actions: list[AppliedAction] = []
-
-    if not request.yes:
-        actions.append(
+    governor = check_cpu_governor()
+    if not args.yes:
+        actions = (
             AppliedAction(
-                id="linux.pam_limits",
-                title="Linux PAM realtime limits",
-                status="skipped",
-                detail=f"would write {LIMITS_PATH}",
-                evidence={"path": str(LIMITS_PATH), "content": content},
-            )
-        )
-        actions.append(
+                *PAM,
+                "skipped",
+                f"would write {LIMITS_PATH}",
+                {"path": str(LIMITS_PATH), "content": content},
+            ),
             AppliedAction(
-                id="linux.cpu_governor",
-                title="Linux CPU governor",
-                status="skipped",
-                detail="would request performance CPU governor",
-                evidence={},
-            )
+                *GOVERNOR, "skipped", "would request performance CPU governor"
+            ),
         )
-        return TuningResult(checks=checks, actions=tuple(actions))
-
-    if os.geteuid() != 0:
-        actions.append(
+    elif os.geteuid() != 0:
+        actions = (
             AppliedAction(
-                id="linux.pam_limits",
-                title="Linux PAM realtime limits",
-                status="failed",
-                detail="Persistent Linux setup requires root. Re-run with sudo.",
-                evidence={"effective_uid": os.geteuid()},
-            )
+                *PAM,
+                "failed",
+                "Persistent Linux setup requires root. Re-run with sudo.",
+                {"effective_uid": os.geteuid()},
+            ),
         )
-        return TuningResult(checks=checks, actions=tuple(actions))
-
-    actions.append(_write_managed_limits_file(content))
-    actions.append(apply_cpu_governor_performance())
-    return TuningResult(checks=checks, actions=tuple(actions))
+    else:
+        actions = (write_limits(content), apply_cpu_governor_performance())
+    return TuningResult((governor,), actions)
