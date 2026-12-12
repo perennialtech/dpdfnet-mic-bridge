@@ -5,8 +5,6 @@ from __future__ import annotations
 import argparse
 import platform
 
-from ..audio.hostapi import LIST_DEVICE_HOSTAPI_CHOICES
-from ..bridge.types import DEFAULT_LATENCY
 from ..models.registry import DEFAULT_MODEL, MODEL_SAMPLE_RATES
 from ..realtime_env.types import (
     DEFAULT_LINUX_MEMLOCK_KB,
@@ -50,6 +48,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     if windows:
+        from ..audio.inventory import HOST_APIS
+
         list_parser.add_argument(
             "--model",
             type=str,
@@ -60,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
         list_parser.add_argument(
             "--hostapi",
             type=str,
-            choices=LIST_DEVICE_HOSTAPI_CHOICES,
+            choices=tuple(HOST_APIS),
             default=None,
             help="host API filter",
         )
@@ -76,6 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawTextHelpFormatter,
         description="Stream processed microphone audio to a virtual microphone.",
     )
+    run_parser.set_defaults(source=None)
     inputs = run_parser.add_mutually_exclusive_group()
     inputs.add_argument(
         "--input",
@@ -94,8 +95,8 @@ def build_parser() -> argparse.ArgumentParser:
             "--latency",
             type=str,
             choices=("low", "high"),
-            default=DEFAULT_LATENCY,
-            help=f"native PortAudio latency hint (default: {DEFAULT_LATENCY})",
+            default="high",
+            help="native PortAudio latency hint (default: high)",
         )
     else:
         inputs.add_argument("--source", help="PulseAudio source name")
@@ -138,6 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     status_parser.add_argument("--json", action="store_true", help="print JSON")
     if windows:
+        status_parser.set_defaults(source=None)
         status_parser.add_argument(
             "--model",
             type=str,
@@ -155,8 +157,8 @@ def build_parser() -> argparse.ArgumentParser:
             "--latency",
             type=str,
             choices=("low", "high"),
-            default=DEFAULT_LATENCY,
-            help=f"native PortAudio latency hint (default: {DEFAULT_LATENCY})",
+            default="high",
+            help="native PortAudio latency hint (default: high)",
         )
 
     apply_parser = realtime_subparsers.add_parser(

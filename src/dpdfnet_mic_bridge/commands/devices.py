@@ -1,140 +1,9 @@
-"""Implementation of the `devices` command."""
-
-from __future__ import annotations
+"""List PulseAudio sources or the Windows PortAudio diagnostic inventory."""
 
 import argparse
 import platform
-import shlex
 
-from ..audio.hostapi import (
-    HOSTAPI_FILTER_DISPLAY_NAMES,
-    hostapi_filter_key_for_name,
-    resolve_list_hostapi_filter,
-)
-from ..audio.inventory import query_audio_inventory
-from ..audio.probing import build_device_probes
-from ..audio.selection import (
-    is_likely_virtual_bridge_output,
-    is_viable_auto_input_candidate,
-    suggest_run_pair,
-)
-from ..audio.types import DeviceProbe
 from ..models.registry import DEFAULT_MODEL, model_native_sample_rate
-
-
-def _short_hostapi_name(hostapi_name: str) -> str:
-    key = hostapi_filter_key_for_name(hostapi_name)
-    if key is None:
-        return hostapi_name
-    return {
-        "wasapi": "WASAPI",
-        "mme": "MME",
-        "directsound": "DirectSound",
-        "wdm-ks": "WDM-KS",
-    }.get(key, hostapi_name)
-
-
-def _probe_badges(probe: DeviceProbe) -> str:
-    tags = set(probe.tags)
-    badges: list[str] = []
-
-    if probe.open_channels is not None and is_viable_auto_input_candidate(probe):
-        badges.append("auto")
-    elif is_likely_virtual_bridge_output(probe):
-        badges.append("auto")
-        badges.append("bridge")
-    elif probe.open_channels is not None:
-        badges.append("pin-only")
-    elif "dpdfnet" in tags:
-        badges.append("dpdfnet")
-
-    if "mic" in tags:
-        badges.append("mic")
-    if "audio-interface" in tags:
-        badges.append("interface")
-    if "dummy" in tags:
-        badges.append("dummy")
-    if "hdmi" in tags:
-        badges.append("hdmi")
-    if "monitor" in tags:
-        badges.append("monitor")
-    if "headphones" in tags:
-        badges.append("headphones")
-
-    return ", ".join(dict.fromkeys(badges))
-
-
-def _print_probe_section(
-    *,
-    title: str,
-    probes: list[DeviceProbe],
-) -> None:
-    print(title)
-
-    if not probes:
-        print("  (none)")
-        return
-
-    for probe in probes:
-        open_label = (
-            "closed" if probe.open_channels is None else f"{probe.open_channels}ch"
-        )
-        details = [
-            open_label,
-            _short_hostapi_name(probe.hostapi_name),
-        ]
-        badges = _probe_badges(probe)
-        if badges:
-            details.append(badges)
-
-        print(f"  [{probe.device_id}]  {probe.name}  ({', '.join(details)})")
-
-
-def _build_run_command_suggestion(
-    *,
-    input_id: int,
-    output_id: int,
-    model_name: str,
-) -> str:
-    parts = ["dpdfnet-mic-bridge"]
-
-    if model_name != DEFAULT_MODEL:
-        parts.extend(["--model", model_name])
-
-    parts.extend(
-        [
-            "--input",
-            str(input_id),
-            "--output",
-            str(output_id),
-        ]
-    )
-
-    return shlex.join(parts)
-
-
-def _print_next_steps(
-    *,
-    model_name: str,
-    suggested_pair: tuple[DeviceProbe, DeviceProbe] | None,
-) -> None:
-    if suggested_pair is not None:
-        input_probe, output_probe = suggested_pair
-        print("Use:")
-        print(
-            "  "
-            + _build_run_command_suggestion(
-                input_id=input_probe.device_id,
-                output_id=output_probe.device_id,
-                model_name=model_name,
-            )
-        )
-    else:
-        print("Use:")
-        print("  dpdfnet-mic-bridge --input <id> --output <id>")
-
-    print()
-    print("If a pinned ID stops working, run `dpdfnet-mic-bridge devices` again.")
 
 
 def devices_command(args: argparse.Namespace) -> int:
@@ -145,69 +14,90 @@ def devices_command(args: argparse.Namespace) -> int:
         for item in microphones():
             print(f"  [{item['index']}] {item.get('description', item['name'])}")
         print("Use --input <id>, or choose a microphone in the desktop window.")
-        print("The bridge creates DPDFNet_Mic automatically; do not select an output.")
+        print("The bridge creates DPDFNet_Mic automatically.")
         return 0
-    probe_sample_rate = model_native_sample_rate(args.model)
-
     if platform.system() != "Windows":
         raise RuntimeError("The bridge supports Windows and Linux.")
 
+    from .. import _native_audio
+    from ..audio.inventory import HOST_APIS, query_audio_inventory
+    from ..audio.stderr import silence_native_stderr
+    from ..bridge.config import channels
+
+    if args.all_apis and args.hostapi not in (None, "all"):
+        raise ValueError("Use either --all-apis or --hostapi, not both.")
     inventory = query_audio_inventory()
-    hostapi_filter = resolve_list_hostapi_filter(
-        args.hostapi,
-        args.all_apis,
-        inventory.hostapi_names,
-    )
-
-    input_probes, output_probes = build_device_probes(
-        inventory=inventory,
-        hostapi_filter=hostapi_filter,
-        samplerate=probe_sample_rate,
-    )
-
-    fast_path_command = (
-        "dpdfnet-mic-bridge"
-        if args.model == DEFAULT_MODEL
-        else f"dpdfnet-mic-bridge --model {args.model}"
-    )
-
-    print(f"Devices ({args.model}, {probe_sample_rate} Hz)")
-    print(f"Showing: {HOSTAPI_FILTER_DISPLAY_NAMES[hostapi_filter]}")
-    print(f"Start  : {fast_path_command}")
-    if hostapi_filter != "all":
+    api = "all" if args.all_apis else args.hostapi
+    api = api or ("wasapi" if "wasapi" in inventory.apis else "all")
+    devices = [d for d in inventory.devices if api == "all" or d.api == api]
+    rate = model_native_sample_rate(args.model)
+    command = "dpdfnet-mic-bridge"
+    if args.model != DEFAULT_MODEL:
+        command += f" --model {args.model}"
+    print(f"Devices ({args.model}, {rate} Hz)")
+    print(f"Showing: {HOST_APIS[api]}")
+    print(f"Start  : {command}")
+    if api != "all":
         print("More   : dpdfnet-mic-bridge devices --all-apis")
     print(
         "Auto   : chooses devices marked auto; pin-only devices require --input/--output"
     )
-    print()
 
-    _print_probe_section(
-        title="Input candidates",
-        probes=input_probes,
-    )
-    print()
-    _print_probe_section(
-        title="Output candidates",
-        probes=output_probes,
-    )
-    print()
+    suggestions = []
+    for output, label in ((False, "Input"), (True, "Output")):
+        rows = []
+        for device in devices:
+            maximum = device.outputs if output else device.inputs
+            if not maximum:
+                continue
+            width = None
+            with silence_native_stderr():
+                for count in channels(maximum, output=output):
+                    try:
+                        _native_audio.check_settings(device.id, count, rate, output)
+                    except RuntimeError:
+                        continue
+                    width = count
+                    break
+            auto = device.id in inventory.pairs if output else device.auto_input
+            details = [
+                f"{width}ch" if width else "closed",
+                HOST_APIS.get(device.api, device.api).removeprefix("Windows "),
+            ]
+            if width:
+                details.append("auto" if auto else "pin-only")
+                if auto and output:
+                    details.append("bridge")
+            for tag in ("mic", "interface", "dummy", "hdmi", "monitor", "headphones"):
+                if tag in device.tags:
+                    details.append(tag)
+            rank = device.id if output else device.input_rank
+            line = f"  [{device.id}]  {device.name}  ({', '.join(details)})"
+            rows.append(
+                (
+                    (not width, not auto, rank),
+                    line,
+                    device.id if width and auto else None,
+                )
+            )
 
-    if hostapi_filter != "all" and not input_probes and not output_probes:
+        print(f"\n{label} candidates")
+        if not rows:
+            print("  (none)")
+        rows.sort()
+        for _, line, _ in rows:
+            print(line)
+        suggestions.append(rows[0][2] if rows else None)
+
+    if not devices:
         print(
-            f"No devices matched '{hostapi_filter}'. Try: dpdfnet-mic-bridge devices --all-apis"
+            f"\nNo devices matched '{api}'. Check Windows sound settings and VB-CABLE."
         )
-        print()
-
-    if hostapi_filter == "all" and not input_probes and not output_probes:
-        print("No native PortAudio devices are currently visible.")
-        print("Check Windows sound settings and confirm VB-CABLE is installed.")
-        print()
-
-    suggested_pair = suggest_run_pair(input_probes, output_probes)
-
-    _print_next_steps(
-        model_name=args.model,
-        suggested_pair=suggested_pair,
-    )
-
+    mic, render = suggestions
+    print("\nUse:")
+    if mic is not None and render is not None:
+        print(f"  {command} --input {mic} --output {render}")
+    else:
+        print("  dpdfnet-mic-bridge --input <id> --output <id>")
+    print("\nIf a pinned ID stops working, run `dpdfnet-mic-bridge devices` again.")
     return 0

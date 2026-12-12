@@ -67,14 +67,6 @@ const PKEY_AUDIO_ENDPOINT_JACK_SUBTYPE: PROPERTYKEY = PROPERTYKEY {
     pid: 8,
 };
 
-pub(crate) struct Metadata {
-    pub(crate) container: Option<String>,
-    pub(crate) description: Option<String>,
-    pub(crate) manufacturer: Option<String>,
-    pub(crate) matching_device_id: Option<String>,
-    pub(crate) jack_subtype: Option<String>,
-}
-
 unsafe fn property(store: *mut c_void, key: &PROPERTYKEY) -> Option<String> {
     let vtbl = &**(store as *const *const PropertyStoreVtbl);
     let mut value = PropVariant::default();
@@ -119,7 +111,7 @@ unsafe fn property(store: *mut c_void, key: &PROPERTYKEY) -> Option<String> {
     result
 }
 
-pub(crate) fn device_metadata(device_index: i32) -> Option<Metadata> {
+pub(crate) fn device_metadata(device_index: i32) -> Option<[(&'static str, Option<String>); 5]> {
     unsafe {
         let mut device = ptr::null_mut();
         if PaWasapi_GetIMMDevice(device_index, &mut device) != 0 || device.is_null() {
@@ -130,13 +122,14 @@ pub(crate) fn device_metadata(device_index: i32) -> Option<Metadata> {
         if (vtbl.open_property_store)(device, 0, &mut store) < 0 || store.is_null() {
             return None;
         }
-        let metadata = Metadata {
-            container: property(store, &PKEY_CONTAINER),
-            description: property(store, &PKEY_DESCRIPTION),
-            manufacturer: property(store, &PKEY_MANUFACTURER),
-            matching_device_id: property(store, &PKEY_DEVICE_MATCHING_DEVICE_ID),
-            jack_subtype: property(store, &PKEY_AUDIO_ENDPOINT_JACK_SUBTYPE),
-        };
+        let metadata = [
+            ("container_id", &PKEY_CONTAINER),
+            ("device_description", &PKEY_DESCRIPTION),
+            ("manufacturer", &PKEY_MANUFACTURER),
+            ("matching_device_id", &PKEY_DEVICE_MATCHING_DEVICE_ID),
+            ("jack_subtype", &PKEY_AUDIO_ENDPOINT_JACK_SUBTYPE),
+        ]
+        .map(|(name, key)| (name, property(store, key)));
         let store_vtbl = &**(store as *const *const PropertyStoreVtbl);
         (store_vtbl.base.Release)(store);
         Some(metadata)

@@ -36,56 +36,39 @@ def desktop_inventory() -> dict:
         }
     if platform.system() != "Windows":
         raise RuntimeError("The desktop application supports Windows and Linux.")
-    from .audio.inventory import hostapi_name_for_device, query_audio_inventory
-    from .audio.hostapi import hostapi_filter_key_for_name
-    from .audio.tags import infer_device_tags, vb_cable_family
-    from .audio.route_validation import windows_vbcable_capture_name
+    from .audio.inventory import query_audio_inventory
 
     inventory = query_audio_inventory()
-    devices = [
-        item
-        for item in inventory.devices
-        if hostapi_filter_key_for_name(
-            hostapi_name_for_device(item, inventory.hostapi_names)
-        )
-        == "wasapi"
-    ]
-    print(f"Windows reported {len(devices)} WASAPI endpoints.", file=sys.stderr)
-    driver_ready = False
-    for item in devices:
-        direction = "Capture" if item["max_input_channels"] else "Playback"
+    print(
+        f"Windows reported {len(inventory.wasapi)} WASAPI endpoints.", file=sys.stderr
+    )
+    microphones = []
+    for device in inventory.wasapi:
+        direction = "Capture" if device.inputs else "Playback"
         print(
-            f"  {direction} {item['id']} · {item['name']} "
-            f"({item.get('default_samplerate', 0):g} Hz)",
+            f"  {direction} {device.id} · {device.name} ({device.rate:g} Hz)",
             file=sys.stderr,
         )
-        if "vb-cable-playback" not in infer_device_tags(item):
-            continue
-        capture = windows_vbcable_capture_name(
-            inventory=inventory,
-            output_hostapi=hostapi_name_for_device(item, inventory.hostapi_names),
-            output_device_id=int(item["id"]),
-        )
-        if capture is not None:
-            driver_ready = True
-            print(f"    VB-CABLE feeds {capture}.", file=sys.stderr)
-        else:
-            print("    Missing or ambiguous VB-CABLE pair.", file=sys.stderr)
-    inputs = [
-        item
-        for item in devices
-        if item["max_input_channels"] > 0
-        and vb_cable_family(item, "output") is None
-        and not any(
-            word in item["name"].casefold() for word in ("cable", "loopback", "monitor")
-        )
-    ]
-    return {
-        "microphones": [
-            {"key": item["stable_id"], "name": item["name"]} for item in inputs
-        ],
-        "driver_ready": driver_ready,
-    }
+        if device in inventory.renders:
+            capture = inventory.pairs.get(device.id)
+            print(
+                (
+                    f"    VB-CABLE feeds {capture}."
+                    if capture
+                    else "    Missing or ambiguous VB-CABLE pair."
+                ),
+                file=sys.stderr,
+            )
+        if (
+            device.inputs
+            and device.recording is None
+            and not any(
+                word in device.name.casefold()
+                for word in ("cable", "loopback", "monitor")
+            )
+        ):
+            microphones.append({"key": device.key, "name": device.name})
+    return {"microphones": microphones, "driver_ready": bool(inventory.pairs)}
 
 
 def _start_control_reader(stop: threading.Event) -> None:
@@ -194,22 +177,7 @@ def internal_command(argv: list[str]) -> int:
     from .cli.parser import build_parser
 
     args = build_parser().parse_args(["run", "--realtime", "off"])
-    if platform.system() == "Linux":
-        args.source = selected.device
-    else:
-        from .audio.inventory import query_audio_inventory
-
-        print("Resolving selected Windows microphone...", file=sys.stderr, flush=True)
-        matches = [
-            item
-            for item in query_audio_inventory().devices
-            if item["stable_id"] == selected.device
-        ]
-        if len(matches) != 1:
-            raise RuntimeError(
-                "The selected microphone changed. Refresh the microphone list and retry."
-            )
-        args.input = matches[0]["id"]
+    args.source = selected.device
 
     stop = threading.Event()
     _start_control_reader(stop)
