@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import queue
 import signal
 import sys
 import threading
@@ -199,34 +198,15 @@ def internal_command(argv: list[str]) -> int:
         else:
             emit("ready", microphone=microphone_name)
 
-    def endpoints(endpoint):
-        emit("endpoints", sink=endpoint.render_name, modules=endpoint.module_ids)
+    def endpoints(sink, modules):
+        emit("endpoints", sink=sink, modules=modules)
 
-    # Publish endpoint ownership immediately. Health updates alone originate
-    # on the audio threads and must never wait for the pipe.
-    health_events = queue.SimpleQueue()
+    def health(state, rtf, sequence):
+        emit("inference_health", state=state, rtf=rtf, sequence=sequence)
 
-    def forward_health():
-        while (transition := health_events.get()) is not None:
-            state, rtf, sequence = transition
-            emit("inference_health", state=state, rtf=rtf, sequence=sequence)
+    if platform.system() == "Windows":
+        print("Loading the audio engine and NumPy…", file=sys.stderr, flush=True)
+    from .bridge.runner import run_bridge
 
-    sender = threading.Thread(target=forward_health, name="desktop-health", daemon=True)
-    sender.start()
-
-    try:
-        if platform.system() == "Windows":
-            print("Loading the audio engine and NumPy…", file=sys.stderr, flush=True)
-        from .bridge.runner import run_bridge
-
-        with redirect_stdout(sys.stderr):
-            return run_bridge(
-                args,
-                stop,
-                ready,
-                endpoints,
-                lambda state, rtf, sequence: health_events.put((state, rtf, sequence)),
-            )
-    finally:
-        health_events.put(None)
-        sender.join(timeout=1)
+    with redirect_stdout(sys.stderr):
+        return run_bridge(args, stop, ready, endpoints, health)
