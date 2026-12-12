@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from contextlib import nullcontext
 import threading
 
 import numpy as np
@@ -63,34 +64,8 @@ def test_worker_reports_health_without_changing_existing_deadline_metrics():
 def test_default_linux_route_emits_health_transitions(monkeypatch):
     from dpdfnet_mic_bridge.bridge import pulse_runner
 
-    class Realtime:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            pass
-
-        def apply_process_tuning(self):
-            return None
-
-        def lock_memory_after_model_load(self):
-            return None
-
-        def strict_raise_if_needed(self, *_):
-            pass
-
-    class Context:
-        def __init__(self, value):
-            self.value = value
-
-        def __enter__(self):
-            return self.value
-
-        def __exit__(self, *_):
-            pass
-
     stop = threading.Event()
-    audio = np.zeros(960, dtype="<f4").tobytes()
+    audio = bytearray(960 * 4)
 
     class Transport:
         count = 0
@@ -119,13 +94,14 @@ def test_default_linux_route_emits_health_transitions(monkeypatch):
         "load_enhancer",
         lambda *_, **__: SimpleNamespace(process=lambda block, **__: block),
     )
-    monkeypatch.setattr(pulse_runner, "RealtimeRuntimeManager", lambda *_: Realtime())
     monkeypatch.setattr(
         pulse_runner,
         "managed_linux_virtual_mic",
-        lambda **_: Context(SimpleNamespace(render_name="virtual")),
+        lambda **_: nullcontext(SimpleNamespace(render_name="virtual")),
     )
-    monkeypatch.setattr(pulse_runner, "PulseTransport", lambda *_: Context(transport))
+    monkeypatch.setattr(
+        pulse_runner, "PulseTransport", lambda *_: nullcontext(transport)
+    )
     transitions = []
     result = pulse_runner.run_pulse_bridge(
         SimpleNamespace(
@@ -156,15 +132,9 @@ def test_single_completed_cold_start_is_not_repeated_overload():
 
 def test_stalled_native_enhancer_is_detected_before_process_returns(monkeypatch):
     import time
-    from dpdfnet_mic_bridge.bridge import health, worker as worker_module
+    from dpdfnet_mic_bridge.bridge import health
 
     monkeypatch.setattr(health, "STALL_SECONDS", 0.06)
-    monkeypatch.setattr(
-        worker_module,
-        "configure_realtime_worker_thread",
-        lambda *_: SimpleNamespace(ok=True, warning_lines=[]),
-    )
-    monkeypatch.setattr(worker_module, "close_thread_realtime_context", lambda: None)
     entered = threading.Event()
     release = threading.Event()
     reported = threading.Event()
@@ -262,33 +232,7 @@ def test_stalled_pulse_inference_is_detected_before_process_returns(monkeypatch)
     events = []
     errors = []
 
-    class Context:
-        def __init__(self, value):
-            self.value = value
-
-        def __enter__(self):
-            return self.value
-
-        def __exit__(self, *_):
-            pass
-
-    class Realtime:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            pass
-
-        def apply_process_tuning(self):
-            pass
-
-        def lock_memory_after_model_load(self):
-            pass
-
-        def strict_raise_if_needed(self, *_):
-            pass
-
-    audio = np.zeros(960, dtype="<f4").tobytes()
+    audio = bytearray(960 * 4)
 
     class Transport:
         count = 0
@@ -312,13 +256,14 @@ def test_stalled_pulse_inference_is_detected_before_process_returns(monkeypatch)
     monkeypatch.setattr(pulse_runner, "select_microphone", lambda *_: {"name": "test"})
     monkeypatch.setattr(pulse_runner, "model_native_sample_rate", lambda _: 48000)
     monkeypatch.setattr(pulse_runner, "load_enhancer", lambda *_, **__: Enhancer())
-    monkeypatch.setattr(pulse_runner, "RealtimeRuntimeManager", lambda *_: Realtime())
     monkeypatch.setattr(
         pulse_runner,
         "managed_linux_virtual_mic",
-        lambda **_: Context(SimpleNamespace(render_name="virtual")),
+        lambda **_: nullcontext(SimpleNamespace(render_name="virtual")),
     )
-    monkeypatch.setattr(pulse_runner, "PulseTransport", lambda *_: Context(Transport()))
+    monkeypatch.setattr(
+        pulse_runner, "PulseTransport", lambda *_: nullcontext(Transport())
+    )
 
     def on_health(state, rtf, sequence):
         events.append(state)

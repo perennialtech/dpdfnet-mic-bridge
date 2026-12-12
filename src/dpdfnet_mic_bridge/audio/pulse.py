@@ -70,12 +70,18 @@ class PulseTransport:
             "--format=float32le",
             f"--rate={self.rate}",
             "--channels=1",
-            "--latency-msec=40",
             "--client-name=DPDFNet Mic Bridge",
         ]
         try:
+            # Capture in 10 ms hops. Leave several 20 ms blocks of playback
+            # headroom so capture and inference jitter do not starve pacat.
             self.record = subprocess.Popen(
-                [client_path("parec"), *common, f"--device={self.source}"],
+                [
+                    client_path("parec"),
+                    *common,
+                    "--latency-msec=10",
+                    f"--device={self.source}",
+                ],
                 stdout=subprocess.PIPE,
                 stdin=subprocess.DEVNULL,
                 env=client_environment(),
@@ -83,7 +89,13 @@ class PulseTransport:
             )
             self._stack.callback(_stop_client, self.record)
             self.play = subprocess.Popen(
-                [client_path("pacat"), "--playback", *common, f"--device={self.sink}"],
+                [
+                    client_path("pacat"),
+                    "--playback",
+                    *common,
+                    "--latency-msec=60",
+                    f"--device={self.sink}",
+                ],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 env=client_environment(),
@@ -103,7 +115,7 @@ class PulseTransport:
                 "A PulseAudio client disconnected. Check the microphone and desktop audio session."
             )
 
-    def read(self, count: int) -> bytes | None:
+    def read(self, count: int) -> bytearray | None:
         data = bytearray()
         deadline = time.monotonic() + 5
         while len(data) < count and not self.stop.is_set():
@@ -117,10 +129,9 @@ class PulseTransport:
                 if not chunk:
                     raise RuntimeError("The microphone audio stream closed.")
                 data.extend(chunk)
-        return bytes(data) if len(data) == count else None
+        return data if len(data) == count else None
 
-    def write(self, data: bytes) -> None:
-        remaining = memoryview(data)
+    def write(self, remaining: memoryview) -> None:
         deadline = time.monotonic() + 3
         while remaining and not self.stop.is_set():
             self._check_clients()

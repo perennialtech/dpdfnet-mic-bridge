@@ -3,8 +3,8 @@ import sys
 
 import pytest
 
-from dpdfnet_mic_bridge.models import loading
-from dpdfnet_mic_bridge.models.registry import DEFAULT_MODEL, MODEL_SAMPLE_RATES
+from dpdfnet_mic_bridge import models as loading
+from dpdfnet_mic_bridge.models import DEFAULT_MODEL, MODEL_SAMPLE_RATES
 
 
 @pytest.mark.parametrize("model", MODEL_SAMPLE_RATES)

@@ -10,7 +10,7 @@ from .types import (
     AppliedAction,
     CheckResult,
     PersistentApplyRequest,
-    PersistentApplyResult,
+    TuningResult,
 )
 
 HIGH_PRIORITY_CLASS = 0x00000080
@@ -272,7 +272,7 @@ def _run_persistent_command(command: tuple[str, ...]) -> AppliedAction:
     )
 
 
-def apply_persistent_setup(request: PersistentApplyRequest) -> PersistentApplyResult:
+def apply_persistent_setup(request: PersistentApplyRequest) -> TuningResult:
     checks = (check_mmcss_service(), check_audio_service(), check_power_plan())
     commands = build_persistent_command_plan(
         power=request.windows_power, services=request.windows_services
@@ -289,10 +289,10 @@ def apply_persistent_setup(request: PersistentApplyRequest) -> PersistentApplyRe
             )
             for command in commands
         )
-        return PersistentApplyResult(checks=checks, actions=actions)
+        return TuningResult(checks=checks, actions=actions)
 
     if not is_admin():
-        return PersistentApplyResult(
+        return TuningResult(
             checks=checks,
             actions=(
                 AppliedAction(
@@ -305,7 +305,7 @@ def apply_persistent_setup(request: PersistentApplyRequest) -> PersistentApplyRe
             ),
         )
 
-    return PersistentApplyResult(
+    return TuningResult(
         checks=checks,
         actions=tuple(_run_persistent_command(command) for command in commands),
     )

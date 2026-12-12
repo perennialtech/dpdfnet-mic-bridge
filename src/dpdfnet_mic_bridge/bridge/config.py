@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 from ..audio.inventory import AudioInventory, Device
 from ..audio.stderr import silence_native_stderr
-from ..models.registry import model_native_sample_rate
+from ..models import model_native_sample_rate
 
 
 @dataclass(frozen=True)

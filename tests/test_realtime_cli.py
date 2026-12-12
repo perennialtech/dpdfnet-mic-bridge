@@ -1,4 +1,4 @@
-from dpdfnet_mic_bridge.cli.parser import build_parser
+from dpdfnet_mic_bridge.app import build_parser
 
 
 def test_run_realtime_option_parses():

@@ -4,7 +4,7 @@ import sys
 import pytest
 
 from dpdfnet_mic_bridge.app import main
-from dpdfnet_mic_bridge.cli.parser import build_parser
+from dpdfnet_mic_bridge.app import build_parser
 
 
 def test_import_and_help_without_resource_module():
