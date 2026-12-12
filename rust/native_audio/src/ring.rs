@@ -1,24 +1,30 @@
+//! One producer and one consumer. Publish whole blocks with release stores;
+//! acquire the opposite cursor before accessing the slots it released.
 use std::cell::UnsafeCell;
 use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(crate) struct SpscSampleRing {
-    buffer: UnsafeCell<Box<[f32]>>,
-    capacity: usize,
+    // Each slot has its own ownership. Never create a mutable reference over
+    // the entire buffer while the other thread is reading a disjoint range.
+    buffer: Box<[UnsafeCell<f32>]>,
     read: AtomicUsize,
     write: AtomicUsize,
 }
 
-unsafe impl Send for SpscSampleRing {}
+// Only the single producer/consumer operations below access the cells.
 unsafe impl Sync for SpscSampleRing {}
+
+pub(crate) enum Read {
+    Exact,
+    PadSilence,
+}
 
 impl SpscSampleRing {
     pub(crate) fn new(capacity: usize) -> Self {
         assert!(capacity > 0);
-
         Self {
-            buffer: UnsafeCell::new(vec![0.0; capacity].into_boxed_slice()),
-            capacity,
+            buffer: (0..capacity).map(|_| UnsafeCell::new(0.0)).collect(),
             read: AtomicUsize::new(0),
             write: AtomicUsize::new(0),
         }
@@ -26,122 +32,98 @@ impl SpscSampleRing {
 
     pub(crate) fn available(&self) -> usize {
         let read = self.read.load(Ordering::Acquire);
-        let write = self.write.load(Ordering::Acquire);
-        write.wrapping_sub(read)
+        self.write.load(Ordering::Acquire).wrapping_sub(read)
     }
 
-    /// Discard the oldest queued frames.
-    ///
-    /// This must only be called by the consumer side of the SPSC queue. That
-    /// preserves the ring's ownership model while allowing latency recovery by
-    /// dropping stale audio in favor of newer audio.
-    pub(crate) fn discard_oldest(&self, requested: usize) -> usize {
-        if requested == 0 {
-            return 0;
-        }
-
-        let read = self.read.load(Ordering::Relaxed);
-        let write = self.write.load(Ordering::Acquire);
-        let available = write.wrapping_sub(read);
-        let count = requested.min(available);
-
-        if count > 0 {
-            self.read.store(read.wrapping_add(count), Ordering::Release);
-        }
-
-        count
-    }
-
-    pub(crate) fn push_slice(&self, input: &[f32]) -> bool {
-        let count = input.len();
-        if count == 0 {
-            return true;
-        }
-
-        let read = self.read.load(Ordering::Acquire);
+    /// Safety: only the producer may call this, with no concurrent push.
+    pub(crate) unsafe fn push(&self, input: &[f32]) -> bool {
         let write = self.write.load(Ordering::Relaxed);
-        let available = write.wrapping_sub(read);
-        if count > self.capacity - available {
+        let used = write.wrapping_sub(self.read.load(Ordering::Acquire));
+        if input.len() > self.buffer.len() - used {
             return false;
         }
-
-        unsafe {
-            self.copy_into_ring(write, input.as_ptr(), count);
+        let start = write % self.buffer.len();
+        let first = input.len().min(self.buffer.len() - start);
+        let dst = self.buffer.as_ptr().cast::<f32>().cast_mut();
+        ptr::copy_nonoverlapping(input.as_ptr(), dst.add(start), first);
+        if first < input.len() {
+            ptr::copy_nonoverlapping(input.as_ptr().add(first), dst, input.len() - first);
         }
-
         self.write
-            .store(write.wrapping_add(count), Ordering::Release);
+            .store(write.wrapping_add(input.len()), Ordering::Release);
         true
     }
 
-    pub(crate) fn pop_exact_into(&self, output: &mut [f32]) -> bool {
-        let count = output.len();
-        if count == 0 {
-            return true;
-        }
-
+    /// Discard stale audio and read from the same snapshot. Returns (read, discarded).
+    /// Safety: only the consumer may call this, with no concurrent pop.
+    pub(crate) unsafe fn pop(&self, output: &mut [f32], keep: usize, mode: Read) -> (usize, usize) {
         let read = self.read.load(Ordering::Relaxed);
-        let write = self.write.load(Ordering::Acquire);
-        if write.wrapping_sub(read) < count {
-            return false;
-        }
-
-        unsafe {
-            self.copy_from_ring(read, output.as_mut_ptr(), count);
-        }
-
-        self.read.store(read.wrapping_add(count), Ordering::Release);
-        true
-    }
-
-    pub(crate) fn pop_into_zero_fill(&self, output: &mut [f32]) -> usize {
-        let requested = output.len();
-        if requested == 0 {
-            return 0;
-        }
-
-        let read = self.read.load(Ordering::Relaxed);
-        let write = self.write.load(Ordering::Acquire);
-        let available = write.wrapping_sub(read);
-        let count = requested.min(available);
-
-        unsafe {
-            if count > 0 {
-                self.copy_from_ring(read, output.as_mut_ptr(), count);
-                self.read.store(read.wrapping_add(count), Ordering::Release);
-            }
-
-            if count < requested {
-                ptr::write_bytes(output.as_mut_ptr().add(count), 0, requested - count);
+        let queued = self.write.load(Ordering::Acquire).wrapping_sub(read);
+        let stale = queued.saturating_sub(keep);
+        let count = output.len().min(queued - stale);
+        if count < output.len() {
+            match mode {
+                Read::Exact => return (0, 0),
+                Read::PadSilence => output[count..].fill(0.0),
             }
         }
-
-        count
-    }
-
-    unsafe fn copy_into_ring(&self, write_cursor: usize, src: *const f32, count: usize) {
-        let buffer = (*self.buffer.get()).as_mut_ptr();
-        let start = write_cursor % self.capacity;
-        let first = count.min(self.capacity - start);
-        let second = count - first;
-
-        ptr::copy_nonoverlapping(src, buffer.add(start), first);
-
-        if second > 0 {
-            ptr::copy_nonoverlapping(src.add(first), buffer, second);
+        if count > 0 {
+            let cursor = read.wrapping_add(stale);
+            let start = cursor % self.buffer.len();
+            let first = count.min(self.buffer.len() - start);
+            let src = self.buffer.as_ptr().cast::<f32>();
+            ptr::copy_nonoverlapping(src.add(start), output.as_mut_ptr(), first);
+            if first < count {
+                ptr::copy_nonoverlapping(src, output.as_mut_ptr().add(first), count - first);
+            }
+            self.read
+                .store(cursor.wrapping_add(count), Ordering::Release);
         }
+        (count, stale)
     }
+}
 
-    unsafe fn copy_from_ring(&self, read_cursor: usize, dst: *mut f32, count: usize) {
-        let buffer = (*self.buffer.get()).as_ptr();
-        let start = read_cursor % self.capacity;
-        let first = count.min(self.capacity - start);
-        let second = count - first;
+#[test]
+fn wrapped_blocks_and_partial_reads() {
+    let ring = SpscSampleRing::new(5);
+    let mut out = [0.0; 3];
+    unsafe {
+        assert!(ring.push(&[1., 2., 3., 4.]));
+        assert!(!ring.push(&[5., 6.]));
+        assert_eq!(ring.pop(&mut out, 5, Read::Exact), (3, 0));
+        assert_eq!(out, [1., 2., 3.]);
+        assert_eq!(ring.pop(&mut out, 5, Read::Exact), (0, 0));
+        assert_eq!(out, [1., 2., 3.]);
+        assert!(ring.push(&[5., 6., 7., 8.]));
+        assert_eq!(ring.pop(&mut out, 4, Read::Exact), (3, 1));
+        assert_eq!(out, [5., 6., 7.]);
+        assert_eq!(ring.pop(&mut out, 4, Read::PadSilence), (1, 0));
+        assert_eq!(out, [8., 0., 0.]);
+        assert_eq!(ring.available(), 0);
+    }
+}
 
-        ptr::copy_nonoverlapping(buffer.add(start), dst, first);
-
-        if second > 0 {
-            ptr::copy_nonoverlapping(buffer, dst.add(first), second);
+#[test]
+fn concurrent_capture_preserves_sample_order() {
+    let ring = SpscSampleRing::new(960 * 8);
+    let input: Vec<_> = (0..960 * 500).map(|i| i as f32).collect();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for chunk in input.chunks(137) {
+                while !unsafe { ring.push(chunk) } {
+                    assert!(std::time::Instant::now() < deadline);
+                    std::thread::yield_now();
+                }
+            }
+        });
+        for expected in input.chunks(960) {
+            let mut output = [0.; 960];
+            while unsafe { ring.pop(&mut output, 960 * 8, Read::Exact) }.0 == 0 {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+            assert_eq!(output, expected);
         }
-    }
+    });
 }

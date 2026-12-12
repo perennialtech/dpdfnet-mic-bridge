@@ -132,13 +132,14 @@ def internal_command(argv: list[str]) -> int:
 
         import numpy as np
 
-        from .models import MODEL_SAMPLE_RATES, load_enhancer
+        from .models import MODELS, SAMPLE_RATE, load_enhancer
 
-        for model, rate in MODEL_SAMPLE_RATES.items():
+        for model in MODELS:
             print(f"Testing bundled model {model}...", flush=True)
             with closing(load_enhancer(model)) as enhancer:
                 output = enhancer.process(
-                    np.zeros(rate // 10, dtype=np.float32), sample_rate=rate
+                    np.zeros(SAMPLE_RATE // 10, dtype=np.float32),
+                    sample_rate=SAMPLE_RATE,
                 )
             if not output.size or not np.isfinite(output).all():
                 raise RuntimeError(

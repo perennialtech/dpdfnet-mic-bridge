@@ -155,3 +155,31 @@ pub(crate) fn c_string(ptr: *const c_char) -> String {
 pub(crate) fn error_text(error: PaError) -> String {
     unsafe { c_string(Pa_GetErrorText(error)) }
 }
+
+// PortAudio counts matching initialization/termination calls itself.
+// Serialize the calls, including when an engine is dropped on another thread.
+static INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[pyo3::pyclass(unsendable)]
+pub(crate) struct PortAudioRuntime;
+
+impl PortAudioRuntime {
+    pub(crate) fn acquire() -> pyo3::PyResult<Self> {
+        let _guard = INIT.lock().unwrap_or_else(|e| e.into_inner());
+        let rc = unsafe { Pa_Initialize() };
+        if rc != PA_NO_ERROR {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
+                "Could not initialize PortAudio: {}",
+                error_text(rc)
+            )));
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for PortAudioRuntime {
+    fn drop(&mut self) {
+        let _guard = INIT.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe { Pa_Terminate() };
+    }
+}

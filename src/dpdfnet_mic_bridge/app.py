@@ -9,7 +9,7 @@ from . import CLI_NAME
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from .models import DEFAULT_MODEL, MODEL_SAMPLE_RATES
+    from .models import DEFAULT_MODEL, MODELS
     from .realtime_env import (
         DEFAULT_LINUX_MEMLOCK_KB,
         DEFAULT_LINUX_NICE,
@@ -54,7 +54,7 @@ def build_parser() -> argparse.ArgumentParser:
     for command in ((run, devices, status) if windows else (run,)):
         command.add_argument(
             "--model",
-            choices=sorted(MODEL_SAMPLE_RATES),
+            choices=MODELS,
             default=DEFAULT_MODEL,
             help=f"choose dpdfnet2_48khz_hr for lower CPU use (default: {DEFAULT_MODEL})",
         )

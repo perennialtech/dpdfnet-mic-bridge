@@ -4,8 +4,15 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use windows_sys::core::{IUnknown_Vtbl, GUID};
-use windows_sys::Win32::Foundation::PROPERTYKEY;
+use windows_sys::core::IUnknown_Vtbl;
+use windows_sys::Win32::Devices::Properties::{
+    DEVPKEY_Device_ContainerId, DEVPKEY_Device_DeviceDesc, DEVPKEY_Device_Manufacturer,
+    DEVPKEY_Device_MatchingDeviceId,
+};
+use windows_sys::Win32::Foundation::{DEVPROPKEY, PROPERTYKEY};
+use windows_sys::Win32::Media::Audio::PKEY_AudioEndpoint_JackSubType;
+use windows_sys::Win32::System::Com::StructuredStorage::{PropVariantClear, PROPVARIANT};
+use windows_sys::Win32::System::Variant::{VT_CLSID, VT_LPWSTR};
 
 #[repr(C)]
 struct ImmDeviceVtbl {
@@ -21,61 +28,29 @@ struct PropertyStoreVtbl {
     base: IUnknown_Vtbl,
     get_count: usize,
     get_at: usize,
-    get_value: unsafe extern "system" fn(*mut c_void, *const PROPERTYKEY, *mut PropVariant) -> i32,
+    get_value: unsafe extern "system" fn(*mut c_void, *const PROPERTYKEY, *mut PROPVARIANT) -> i32,
     set_value: usize,
     commit: usize,
-}
-
-// PROPVARIANT's VT_LPWSTR / VT_CLSID payload is a pointer at offset 8 on
-// Windows x64. The structure is 24 bytes, including its trailing union data.
-#[repr(C)]
-#[derive(Default)]
-struct PropVariant {
-    vt: u16,
-    reserved: [u16; 3],
-    value: usize,
-    trailing: usize,
-}
-
-#[link(name = "ole32")]
-extern "system" {
-    fn PropVariantClear(value: *mut PropVariant) -> i32;
 }
 
 extern "C" {
     fn PaWasapi_GetIMMDevice(device: i32, imm_device: *mut *mut c_void) -> i32;
 }
 
-const PKEY_CONTAINER: PROPERTYKEY = PROPERTYKEY {
-    fmtid: GUID::from_u128(0x8c7ed206_3f8a_4827_b3ab_ae9e1faefc6c),
-    pid: 2,
-};
-const PKEY_DESCRIPTION: PROPERTYKEY = PROPERTYKEY {
-    fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
-    pid: 2,
-};
-const PKEY_MANUFACTURER: PROPERTYKEY = PROPERTYKEY {
-    fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
-    pid: 13,
-};
-const PKEY_DEVICE_MATCHING_DEVICE_ID: PROPERTYKEY = PROPERTYKEY {
-    fmtid: GUID::from_u128(0xa8b865dd_2e3d_4094_ad97_e593a70c75d6),
-    pid: 8,
-};
-const PKEY_AUDIO_ENDPOINT_JACK_SUBTYPE: PROPERTYKEY = PROPERTYKEY {
-    fmtid: GUID::from_u128(0x1da5d803_d492_4edd_8c23_e0c0ffee7f0e),
-    pid: 8,
-};
+fn key(DEVPROPKEY { fmtid, pid }: DEVPROPKEY) -> PROPERTYKEY {
+    PROPERTYKEY { fmtid, pid }
+}
 
 unsafe fn property(store: *mut c_void, key: &PROPERTYKEY) -> Option<String> {
     let vtbl = &**(store as *const *const PropertyStoreVtbl);
-    let mut value = PropVariant::default();
+    let mut value = PROPVARIANT::default();
     if (vtbl.get_value)(store, key, &mut value) < 0 {
         return None;
     }
-    let result = match value.vt {
-        31 if value.value != 0 => {
-            let ptr = value.value as *const u16;
+    let data = value.Anonymous.Anonymous;
+    let result = match data.vt {
+        VT_LPWSTR if !data.Anonymous.pwszVal.is_null() => {
+            let ptr = data.Anonymous.pwszVal;
             let mut length = 0;
             while length < 4096 && *ptr.add(length) != 0 {
                 length += 1;
@@ -88,21 +63,16 @@ unsafe fn property(store: *mut c_void, key: &PROPERTYKEY) -> Option<String> {
                 )))
             }
         }
-        72 if value.value != 0 => {
-            let guid = &*(value.value as *const GUID);
+        VT_CLSID if !data.Anonymous.puuid.is_null() => {
+            let guid = &*data.Anonymous.puuid;
+            let tail = u64::from_be_bytes(guid.data4);
             Some(format!(
-                "{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+                "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
                 guid.data1,
                 guid.data2,
                 guid.data3,
-                guid.data4[0],
-                guid.data4[1],
-                guid.data4[2],
-                guid.data4[3],
-                guid.data4[4],
-                guid.data4[5],
-                guid.data4[6],
-                guid.data4[7],
+                tail >> 48,
+                tail & 0xffff_ffff_ffff
             ))
         }
         _ => None,
@@ -123,11 +93,11 @@ pub(crate) fn device_metadata(device_index: i32) -> Option<[(&'static str, Optio
             return None;
         }
         let metadata = [
-            ("container_id", &PKEY_CONTAINER),
-            ("device_description", &PKEY_DESCRIPTION),
-            ("manufacturer", &PKEY_MANUFACTURER),
-            ("matching_device_id", &PKEY_DEVICE_MATCHING_DEVICE_ID),
-            ("jack_subtype", &PKEY_AUDIO_ENDPOINT_JACK_SUBTYPE),
+            ("container_id", &key(DEVPKEY_Device_ContainerId)),
+            ("device_description", &key(DEVPKEY_Device_DeviceDesc)),
+            ("manufacturer", &key(DEVPKEY_Device_Manufacturer)),
+            ("matching_device_id", &key(DEVPKEY_Device_MatchingDeviceId)),
+            ("jack_subtype", &PKEY_AudioEndpoint_JackSubType),
         ]
         .map(|(name, key)| (name, property(store, key)));
         let store_vtbl = &**(store as *const *const PropertyStoreVtbl);

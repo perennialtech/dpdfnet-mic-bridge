@@ -1,6 +1,7 @@
 """Run the same source checks locally and in CI from the repository root."""
 
 import os
+from pathlib import Path
 import subprocess
 import sys
 
@@ -15,3 +16,19 @@ for args in (
     ("-m", "black", "--check", *paths),
 ):
     subprocess.run([sys.executable, *args], check=True)
+
+if sys.platform == "win32":
+    Path("build").mkdir(exist_ok=True)
+    test = "build/test-ring.exe"
+    subprocess.run(
+        [
+            "rustc",
+            "--edition=2021",
+            "--test",
+            "rust/native_audio/src/ring.rs",
+            "-o",
+            test,
+        ],
+        check=True,
+    )
+    subprocess.run([test], check=True)

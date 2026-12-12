@@ -4,10 +4,10 @@ import sys
 import pytest
 
 from dpdfnet_mic_bridge import models as loading
-from dpdfnet_mic_bridge.models import DEFAULT_MODEL, MODEL_SAMPLE_RATES
+from dpdfnet_mic_bridge.models import DEFAULT_MODEL, MODELS
 
 
-@pytest.mark.parametrize("model", MODEL_SAMPLE_RATES)
+@pytest.mark.parametrize("model", MODELS)
 def test_load_uses_native_enhancer(monkeypatch, model):
     calls = []
     monkeypatch.setitem(

@@ -4,7 +4,7 @@ import argparse
 import platform
 
 from .. import CLI_NAME
-from ..models import DEFAULT_MODEL, model_native_sample_rate
+from ..models import DEFAULT_MODEL, SAMPLE_RATE
 
 
 def devices_command(args: argparse.Namespace) -> int:
@@ -21,9 +21,12 @@ def devices_command(args: argparse.Namespace) -> int:
         raise RuntimeError("The bridge supports Windows and Linux.")
 
     from .. import _native_audio
-    from .inventory import HOST_APIS, query_audio_inventory
-    from .stderr import silence_native_stderr
-    from ..bridge.config import channels
+    from .inventory import (
+        HOST_APIS,
+        channels,
+        query_audio_inventory,
+        silence_native_stderr,
+    )
 
     if args.all_apis and args.hostapi not in (None, "all"):
         raise ValueError("Use either --all-apis or --hostapi, not both.")
@@ -31,11 +34,10 @@ def devices_command(args: argparse.Namespace) -> int:
     api = "all" if args.all_apis else args.hostapi
     api = api or ("wasapi" if "wasapi" in inventory.apis else "all")
     devices = [d for d in inventory.devices if api == "all" or d.api == api]
-    rate = model_native_sample_rate(args.model)
     command = f"{CLI_NAME} run"
     if args.model != DEFAULT_MODEL:
         command += f" --model {args.model}"
-    print(f"Devices ({args.model}, {rate} Hz)")
+    print(f"Devices ({args.model}, {SAMPLE_RATE} Hz)")
     print(f"Showing: {HOST_APIS[api]}")
     print(f"Start  : {command}")
     if api != "all":
@@ -55,7 +57,9 @@ def devices_command(args: argparse.Namespace) -> int:
             with silence_native_stderr():
                 for count in channels(maximum, output=output):
                     try:
-                        _native_audio.check_settings(device.id, count, rate, output)
+                        _native_audio.check_settings(
+                            device.id, count, SAMPLE_RATE, output
+                        )
                     except RuntimeError:
                         continue
                     width = count

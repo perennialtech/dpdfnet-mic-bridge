@@ -13,11 +13,11 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::device::{build_stream_parameters, StreamDirection};
-use crate::errors::runtime_error;
 use crate::portaudio_ffi as ffi;
-use crate::ring::SpscSampleRing;
-use crate::runtime::PortAudioRuntime;
+use crate::portaudio_ffi::PortAudioRuntime;
+use crate::ring::{Read, SpscSampleRing};
 use crate::stats::EngineStats;
+use pyo3::exceptions::PyRuntimeError;
 
 const RING_BLOCKS: usize = 8;
 const INPUT_KEEP_BLOCKS: usize = 2;
@@ -68,10 +68,8 @@ pub struct AudioEngine {
 impl AudioEngine {
     #[new]
     fn new(
-        input_id: i32,
-        output_id: i32,
-        input_channels: i32,
-        output_channels: i32,
+        capture: (i32, i32),
+        playback: (i32, i32),
         rate: i32,
         block_size: i32,
         latency: &str,
@@ -79,19 +77,17 @@ impl AudioEngine {
     ) -> PyResult<Self> {
         let runtime = PortAudioRuntime::acquire()?;
         if rate <= 0 || block_size <= 0 {
-            return Err(runtime_error(
+            return Err(PyRuntimeError::new_err(
                 "Sample rate and block size must be positive.",
             ));
         }
         let low = match latency {
             "high" => false,
             "low" => true,
-            _ => return Err(runtime_error("Expected low or high latency.")),
+            _ => return Err(PyRuntimeError::new_err("Expected low or high latency.")),
         };
-        let mut input =
-            build_stream_parameters(input_id, input_channels, StreamDirection::Input, low)?;
-        let mut output =
-            build_stream_parameters(output_id, output_channels, StreamDirection::Output, low)?;
+        let mut input = build_stream_parameters(capture, StreamDirection::Input, low)?;
+        let mut output = build_stream_parameters(playback, StreamDirection::Output, low)?;
 
         // WASAPI registers its callback thread with MMCSS before invoking us.
         // Request the same profile for both directions of the duplex stream.
@@ -113,7 +109,7 @@ impl AudioEngine {
 
         let format = unsafe { ffi::Pa_IsFormatSupported(&input, &output, rate as f64) };
         if format != ffi::PA_NO_ERROR {
-            return Err(runtime_error(ffi::error_text(format)));
+            return Err(PyRuntimeError::new_err(ffi::error_text(format)));
         }
 
         let block = block_size as usize;
@@ -126,8 +122,8 @@ impl AudioEngine {
         });
         let mut callback = Box::new(Callback {
             shared: shared.clone(),
-            input_channels: input_channels as usize,
-            output_channels: output_channels as usize,
+            input_channels: input.channel_count as usize,
+            output_channels: output.channel_count as usize,
             mono: vec![0.0; block].into_boxed_slice(),
         });
         let mut raw = ptr::null_mut();
@@ -144,7 +140,7 @@ impl AudioEngine {
             )
         };
         if error != ffi::PA_NO_ERROR {
-            return Err(runtime_error(ffi::error_text(error)));
+            return Err(PyRuntimeError::new_err(ffi::error_text(error)));
         }
         Ok(Self {
             shared,
@@ -163,15 +159,17 @@ impl AudioEngine {
             let stream = self
                 .stream
                 .lock()
-                .map_err(|_| runtime_error("Stream lock poisoned."))?;
+                .map_err(|_| PyRuntimeError::new_err("Stream lock poisoned."))?;
             self.shared
                 .state
                 .compare_exchange(OPEN, STARTED, Ordering::AcqRel, Ordering::Acquire)
-                .map_err(|_| runtime_error("An audio stream can only be started once."))?;
+                .map_err(|_| {
+                    PyRuntimeError::new_err("An audio stream can only be started once.")
+                })?;
             let error = unsafe { ffi::Pa_StartStream(stream.raw) };
             if error != ffi::PA_NO_ERROR {
                 self.shared.state.store(FAILED, Ordering::Release);
-                return Err(runtime_error(format!(
+                return Err(PyRuntimeError::new_err(format!(
                     "Failed to start PortAudio: {}",
                     ffi::error_text(error)
                 )));
@@ -200,10 +198,10 @@ impl AudioEngine {
     ) -> PyResult<bool> {
         let dest = output
             .as_slice_mut()
-            .map_err(|_| runtime_error("Expected a contiguous float32 input buffer."))?;
+            .map_err(|_| PyRuntimeError::new_err("Expected a contiguous float32 input buffer."))?;
         let shared = &self.shared;
         if dest.len() != shared.block {
-            return Err(runtime_error(format!(
+            return Err(PyRuntimeError::new_err(format!(
                 "Expected {} input frames.",
                 shared.block
             )));
@@ -215,17 +213,16 @@ impl AudioEngine {
             let start = Instant::now();
             let timeout = Duration::from_millis(timeout_ms);
             while shared.state.load(Ordering::Acquire) == STARTED {
-                let excess = shared
-                    .input
-                    .available()
-                    .saturating_sub(shared.block * INPUT_KEEP_BLOCKS);
-                if excess > 0 {
+                // The reader mutex makes this the sole input consumer.
+                let (frames, stale) = unsafe {
                     shared
-                        .stats
-                        .input_stale
-                        .record(shared.input.discard_oldest(excess));
+                        .input
+                        .pop(dest, shared.block * INPUT_KEEP_BLOCKS, Read::Exact)
+                };
+                if stale > 0 {
+                    shared.stats.input_stale.record(stale);
                 }
-                if shared.input.pop_exact_into(dest) {
+                if frames > 0 {
                     return true;
                 }
                 let remaining = timeout.saturating_sub(start.elapsed());
@@ -249,15 +246,16 @@ impl AudioEngine {
     fn write_output(&self, samples: PyReadonlyArray1<'_, f32>) -> PyResult<bool> {
         let samples = samples
             .as_slice()
-            .map_err(|_| runtime_error("Expected a contiguous float32 output buffer."))?;
+            .map_err(|_| PyRuntimeError::new_err("Expected a contiguous float32 output buffer."))?;
         if self.shared.state.load(Ordering::Acquire) != STARTED {
             return Ok(false);
         }
         let _writer = self
             .writer
             .lock()
-            .map_err(|_| runtime_error("Output lock poisoned."))?;
-        let written = self.shared.output.push_slice(samples);
+            .map_err(|_| PyRuntimeError::new_err("Output lock poisoned."))?;
+        // The writer mutex makes this the sole output producer.
+        let written = unsafe { self.shared.output.push(samples) };
         if !written {
             self.shared.stats.output_drop.record(samples.len());
         }
@@ -299,7 +297,7 @@ impl AudioEngine {
         if errors.is_empty() {
             Ok(())
         } else {
-            Err(runtime_error(errors.join("\n")))
+            Err(PyRuntimeError::new_err(errors.join("\n")))
         }
     }
 }
@@ -353,20 +351,18 @@ unsafe extern "C" fn audio_callback(
         }
         &mono[..]
     };
-    if !shared.input.push_slice(capture) {
+    // PortAudio runs one callback per stream at a time.
+    if !shared.input.push(capture) {
         stats.input_drop.record(frames);
     }
 
-    let excess = shared
-        .output
-        .available()
-        .saturating_sub(shared.block * OUTPUT_MAX_BLOCKS);
-    if excess > 0 {
-        stats
-            .output_stale
-            .record(shared.output.discard_oldest(excess));
+    let (produced, stale) =
+        shared
+            .output
+            .pop(mono, shared.block * OUTPUT_MAX_BLOCKS, Read::PadSilence);
+    if stale > 0 {
+        stats.output_stale.record(stale);
     }
-    let produced = shared.output.pop_into_zero_fill(mono);
     if produced < frames {
         stats.underrun.record(frames - produced);
     }

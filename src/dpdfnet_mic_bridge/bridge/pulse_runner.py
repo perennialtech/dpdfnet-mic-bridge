@@ -10,7 +10,7 @@ import numpy as np
 
 from ..audio.pulse import pulse_stream, select_microphone
 from ..audio.virtual_mic import virtual_mic
-from ..models import load_enhancer, model_native_sample_rate
+from ..models import SAMPLE_RATE, load_enhancer
 from .health import monitor
 from . import sanitize
 
@@ -25,8 +25,7 @@ def run_pulse_bridge(
     if args.input is not None and getattr(args, "source", None) is not None:
         raise ValueError("Choose either --input or --source, not both.")
     microphone = select_microphone(args.input, getattr(args, "source", None))
-    rate = model_native_sample_rate(args.model)
-    block_size = rate // 50
+    block_size = SAMPLE_RATE // 50
     print(f"Input: {microphone.get('description', microphone['name'])}", flush=True)
     print("Loading bundled model...", flush=True)
     if args.realtime != "off":
@@ -39,9 +38,9 @@ def run_pulse_bridge(
     if stop.is_set():
         return 0
     with (
-        virtual_mic(rate, on_endpoints) as sink,
-        pulse_stream(microphone["name"], sink, rate, stop) as audio,
-        monitor(block_size / rate, on_health) as health,
+        virtual_mic(SAMPLE_RATE, on_endpoints) as sink,
+        pulse_stream(microphone["name"], sink, SAMPLE_RATE, stop) as audio,
+        monitor(block_size / SAMPLE_RATE, on_health) as health,
     ):
         ready = False
         block = np.empty(block_size, dtype="<f4")
@@ -51,7 +50,7 @@ def run_pulse_bridge(
             if health:
                 health.begin_inference()
                 start = time.perf_counter()
-            enhanced = enhancer.process(block, sample_rate=rate)
+            enhanced = enhancer.process(block, sample_rate=SAMPLE_RATE)
             if health:
                 health.observe(time.perf_counter() - start)
             if not enhanced.size:
