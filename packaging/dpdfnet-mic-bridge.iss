@@ -33,8 +33,8 @@ Source: "..\build\vbcable\*"; DestDir: "{app}\vendor\vbcable"; Flags: ignorevers
 Name: "installvbcable"; Description: "Install VB-CABLE virtual audio driver (by VB-Audio; donationware, www.vb-cable.com; administrator approval and restart required)"; GroupDescription: "Optional Windows driver:"; Flags: unchecked; Check: not VBCableInstalled
 
 [InstallDelete]
-; Version discovery can select an older wheel's metadata after an in-place upgrade.
-Type: filesandordirs; Name: "{app}\_internal\dpdfnet_mic_bridge-*.dist-info"
+; PyInstaller owns this runtime. Overlaying it leaves removed libraries and old wheel metadata.
+Type: filesandordirs; Name: "{app}\_internal"; Check: IsBridgeUpgrade
 Type: files; Name: "{autoprograms}\DPDFNet Mic Bridge.lnk"
 
 [Icons]
@@ -48,6 +48,17 @@ Filename: "{app}\{#BridgeName}.exe"; Description: "Open {#BridgeName}"; Flags: n
 
 [Code]
 #include "vbcable-installed.iss"
+
+function IsBridgeUpgrade: Boolean;
+var
+  PreviousDir: String;
+begin
+  Result :=
+    RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#BridgeName}_is1',
+      'Inno Setup: App Path', PreviousDir) and
+    (CompareText(PreviousDir, ExpandConstant('{app}')) = 0) and
+    FileExists(ExpandConstant('{app}\_internal\notices\{#BridgeName}\METADATA.txt'));
+end;
 
 function CanLaunchVBCableSetup: Boolean;
 begin
