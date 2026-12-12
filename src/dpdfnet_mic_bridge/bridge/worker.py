@@ -230,6 +230,13 @@ class EnhancementWorker:
                     self.empty_output_blocks += 1
                     continue
 
+                if self.input_blocks == 1 and output_block.size < self._block_size:
+                    # The causal model buffers one hop. Supply that initial
+                    # silence once so queue correction doesn't duplicate a
+                    # sample in every block for the first 9.6 seconds.
+                    self._silence_buffer[-output_block.size :] = output_block
+                    output_block = self._silence_buffer
+
                 output_block = self._copy_and_correct_output(output_block)
                 self.output_blocks += 1
                 self.output_frames += int(output_block.size)
