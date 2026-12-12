@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dpdfnet_mic_bridge.realtime_env import threading as rt
+from dpdfnet_mic_bridge.realtime_env import threading as rt, windows
 from dpdfnet_mic_bridge.realtime_env.types import RuntimeTuningRequest
 
 
@@ -52,3 +52,18 @@ def test_duplicate_registration_on_the_enhancement_worker_is_still_a_failure(
         result.ensure("strict", "worker thread")
     result.ensure("auto", "worker thread")
     assert "1552" in result.warning_lines[0]
+
+
+def test_process_priority_preserves_the_full_pseudo_handle(monkeypatch):
+    handle = wintypes.HANDLE(-1).value
+    library = SimpleNamespace(
+        GetCurrentProcess=Function(handle), SetPriorityClass=Function(1)
+    )
+    monkeypatch.setattr(
+        ctypes, "WinDLL", lambda *args, **kwargs: library, raising=False
+    )
+    result = windows.apply_process_priority()
+    assert result.status == "applied"
+    assert library.GetCurrentProcess.restype == wintypes.HANDLE
+    assert library.SetPriorityClass.argtypes == [wintypes.HANDLE, wintypes.DWORD]
+    assert library.SetPriorityClass.calls == [(handle, windows.HIGH_PRIORITY_CLASS)]
