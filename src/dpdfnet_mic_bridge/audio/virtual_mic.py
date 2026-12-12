@@ -13,10 +13,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from .. import APP_NAME
 from .clients import client_environment, client_path
 
 LINUX_VIRTUAL_MIC_SINK_NAME = "dpdfnet_mic_bridge"
-LINUX_VIRTUAL_MIC_SINK_DESCRIPTION = "DPDFNet_Mic_Bridge"
 LINUX_VIRTUAL_MIC_SOURCE_DESCRIPTION = "DPDFNet_Mic"
 
 _VIRTUAL_MIC_VISIBILITY_TIMEOUT_SECONDS = 5.0
@@ -50,13 +50,13 @@ def _run_checked(
             env=client_environment(),
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError(f"{operation} failed: {exc}") from exc
+        raise RuntimeError(f"{operation}.\nDetails: {exc}") from exc
 
     if completed.returncode != 0:
         detail = _first_line(completed.stderr) or _first_line(completed.stdout)
         if not detail:
             detail = f"command exited with status {completed.returncode}"
-        raise RuntimeError(f"{operation} failed.\nDetails: {detail}")
+        raise RuntimeError(f"{operation}.\nDetails: {detail}")
 
     return completed
 
@@ -69,7 +69,7 @@ def _load_virtual_mic_module(
         "load-module",
         "module-null-sink",
         f"sink_name={sink_name}",
-        f"sink_properties=device.description={LINUX_VIRTUAL_MIC_SINK_DESCRIPTION}",
+        f"sink_properties=device.description={APP_NAME}",
         # Server PCM defaults can quantize low-level enhanced audio to silence.
         "format=float32le",
         f"rate={sample_rate}",

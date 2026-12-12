@@ -13,12 +13,14 @@ import signal
 import sys
 import threading
 
+from . import APP_NAME, CLI_NAME
+
 
 def child_command(arguments: list[str]) -> tuple[str, list[str]]:
     if getattr(sys, "frozen", False):
         executable = Path(sys.executable)
         if sys.platform == "win32":
-            executable = executable.with_name("dpdfnet-mic-bridge-cli.exe")
+            executable = executable.with_name(CLI_NAME)
         return str(executable), arguments
     return sys.executable, ["-u", "-m", "dpdfnet_mic_bridge", *arguments]
 
@@ -149,11 +151,11 @@ def internal_command(argv: list[str]) -> int:
         from importlib.metadata import PackageNotFoundError, version
 
         try:
-            build = version("dpdfnet-mic-bridge")
+            build = version(APP_NAME)
         except PackageNotFoundError:
             build = "source build"
         print(
-            f"DPDFNet Mic Bridge {build} · {platform.system()} "
+            f"{APP_NAME} {build} · {platform.system()} "
             f"{platform.release()} ({platform.version()})",
             file=sys.stderr,
         )

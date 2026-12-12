@@ -6,6 +6,7 @@ import ctypes
 import subprocess
 from dataclasses import dataclass
 
+from .. import CLI_NAME
 from .types import (
     AppliedAction,
     CheckResult,
@@ -143,7 +144,7 @@ def _service_running(name: str) -> CheckResult:
             status="failed",
             severity="critical",
             detail=f"could not query service {name}: {exc}",
-            fix="run `dpdfnet-mic-bridge realtime apply --yes` as Administrator",
+            fix=f"run `{CLI_NAME} realtime apply --yes` as Administrator",
             evidence={"service": name},
         )
 
@@ -161,7 +162,7 @@ def _service_running(name: str) -> CheckResult:
         fix=(
             None
             if running
-            else "run `dpdfnet-mic-bridge realtime apply --yes` as Administrator"
+            else f"run `{CLI_NAME} realtime apply --yes` as Administrator"
         ),
         evidence={
             "service": name,
@@ -209,7 +210,7 @@ def check_power_plan() -> CheckResult:
         fix=(
             None
             if high_performance
-            else "run `dpdfnet-mic-bridge realtime apply --yes` as Administrator"
+            else f"run `{CLI_NAME} realtime apply --yes` as Administrator"
         ),
         evidence={
             "returncode": completed.returncode,

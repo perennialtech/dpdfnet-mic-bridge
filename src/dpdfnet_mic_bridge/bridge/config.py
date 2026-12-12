@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .._native_audio import AudioEngine
 
+from .. import CLI_NAME
 from ..audio.inventory import AudioInventory, Device
 from ..audio.stderr import silence_native_stderr
 from ..models import model_native_sample_rate
@@ -78,7 +79,7 @@ def open_route(args: argparse.Namespace, inventory: AudioInventory) -> Route:
         )
     if not inputs:
         raise ValueError(
-            "No microphone was found automatically. Run `dpdfnet-mic-bridge devices` and select --input."
+            f"No microphone was found automatically. Run `{CLI_NAME} devices` and select --input."
         )
     if not inputs[0].inputs or "monitor" in inputs[0].tags:
         raise ValueError(f"Select a microphone input instead of {inputs[0].name}.")

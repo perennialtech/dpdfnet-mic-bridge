@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 
+from .. import CLI_NAME
 from .stderr import silence_native_stderr
 from .tags import device_tags, vb_cable_family
 
@@ -117,7 +118,7 @@ class AudioInventory:
                     )
                 return device
         raise ValueError(
-            f"{role.title()} device ID {device_id} is not available. Run `dpdfnet-mic-bridge devices` for current IDs."
+            f"{role.title()} device ID {device_id} is not available. Run `{CLI_NAME} devices` for current IDs."
         )
 
 

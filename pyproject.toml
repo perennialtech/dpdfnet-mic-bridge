@@ -1,13 +1,12 @@
 [project]
 name = "dpdfnet-mic-bridge"
 version = "0.5.0"
-description = "Desktop DPDFNet microphone bridge for Windows and Linux"
+description = "Reduce microphone noise locally on Windows and Linux with DPDFNet"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-    # Both wheels come from the perennialtech/DPDFNet v0.1.0 release.
     "dpdfnet-native @ https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=3cd622b439c23825a4b1d95ba5c6f406ef139df03e40202c25f7dfca417f8e77 ; sys_platform == 'linux'",
     "dpdfnet-native @ https://github.com/perennialtech/DPDFNet/releases/download/v0.1.0/dpdfnet_native-0.1.0-py3-none-win_amd64.whl#sha256=6156432f2e33b6c4c5d82c98bbe0e07871461f26993bdcec99689f247701e121 ; sys_platform == 'win32'",
     "numba>=0.68.1", # Keep the current Numba floor for librosa.
@@ -36,7 +35,6 @@ binding = "PyO3"
 debug = false
 args = ["--locked"]
 
-# Keep the lint rules used before Ruff 0.17 changed its defaults.
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
 

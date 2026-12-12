@@ -3,6 +3,7 @@
 import argparse
 import platform
 
+from .. import CLI_NAME
 from ..models import DEFAULT_MODEL, model_native_sample_rate
 
 
@@ -31,14 +32,14 @@ def devices_command(args: argparse.Namespace) -> int:
     api = api or ("wasapi" if "wasapi" in inventory.apis else "all")
     devices = [d for d in inventory.devices if api == "all" or d.api == api]
     rate = model_native_sample_rate(args.model)
-    command = "dpdfnet-mic-bridge"
+    command = f"{CLI_NAME} run"
     if args.model != DEFAULT_MODEL:
         command += f" --model {args.model}"
     print(f"Devices ({args.model}, {rate} Hz)")
     print(f"Showing: {HOST_APIS[api]}")
     print(f"Start  : {command}")
     if api != "all":
-        print("More   : dpdfnet-mic-bridge devices --all-apis")
+        print(f"More   : {CLI_NAME} devices --all-apis")
     print(
         "Auto   : chooses devices marked auto; pin-only devices require --input/--output"
     )
@@ -98,6 +99,6 @@ def devices_command(args: argparse.Namespace) -> int:
     if mic is not None and render is not None:
         print(f"  {command} --input {mic} --output {render}")
     else:
-        print("  dpdfnet-mic-bridge --input <id> --output <id>")
-    print("\nIf a pinned ID stops working, run `dpdfnet-mic-bridge devices` again.")
+        print(f"  {command} --input <id> --output <id>")
+    print(f"\nIf a pinned ID stops working, run `{CLI_NAME} devices` again.")
     return 0

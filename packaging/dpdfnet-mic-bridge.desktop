@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=DPDFNet Mic Bridge
+Name=dpdfnet-mic-bridge
 Comment=Use an enhanced microphone in your calling apps
 Exec=dpdfnet-mic-bridge
 Icon=dpdfnet-mic-bridge

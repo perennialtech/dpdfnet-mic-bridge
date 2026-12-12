@@ -18,7 +18,7 @@ if not (notices / "python-packages.json").is_file():
 
 datas = [(str(notices), "notices")]
 datas += collect_data_files("dpdfnet_native", includes=["_native/*.f32"])
-datas += copy_metadata("dpdfnet_mic_bridge", recursive=True)
+datas += copy_metadata("dpdfnet-mic-bridge", recursive=True)
 binaries = collect_dynamic_libs("dpdfnet_native")
 
 if sys.platform == "linux":

@@ -2,42 +2,47 @@
   #error AppVersion must be supplied with /DAppVersion=...
 #endif
 
+#define BridgeName "dpdfnet-mic-bridge"
+
 [Setup]
-AppId=dpdfnet-mic-bridge
-AppName=DPDFNet Mic Bridge
+AppId={#BridgeName}
+AppName={#BridgeName}
 AppVersion={#AppVersion}
-DefaultDirName={localappdata}\Programs\DPDFNet Mic Bridge
+DefaultDirName={localappdata}\Programs\{#BridgeName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir=..\release
-OutputBaseFilename=dpdfnet-mic-bridge-{#AppVersion}-windows-x64-setup
+OutputBaseFilename={#BridgeName}-{#AppVersion}-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\dpdfnet-mic-bridge.exe
+UninstallDisplayIcon={app}\{#BridgeName}.exe
 LicenseFile=..\LICENSE
 CloseApplications=yes
 UsePreviousTasks=no
 
 [Files]
-Source: "..\dist\dpdfnet-mic-bridge\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\{#BridgeName}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Preserve the complete original VB-Audio package, including its readme and driver signatures.
 Source: "..\build\vbcable\*"; DestDir: "{app}\vendor\vbcable"; Flags: ignoreversion
 
 [Tasks]
 Name: "installvbcable"; Description: "Install VB-CABLE virtual audio driver (by VB-Audio; donationware, www.vb-cable.com; administrator approval and restart required)"; GroupDescription: "Optional Windows driver:"; Flags: unchecked; Check: not VBCableInstalled
 
+[InstallDelete]
+Type: files; Name: "{autoprograms}\DPDFNet Mic Bridge.lnk"
+
 [Icons]
-Name: "{autoprograms}\DPDFNet Mic Bridge"; Filename: "{app}\dpdfnet-mic-bridge.exe"
+Name: "{autoprograms}\{#BridgeName}"; Filename: "{app}\{#BridgeName}.exe"
 
 [Run]
 ; Do not run in unattended installs, or if the vendor driver is already installed.
 ; Its GUI installs the driver; it is not ours to silently remove or upgrade.
 Filename: "{app}\vendor\vbcable\VBCABLE_Setup_x64.exe"; WorkingDir: "{app}\vendor\vbcable"; Verb: "runas"; Flags: shellexec waituntilterminated skipifsilent; Tasks: installvbcable; Check: CanLaunchVBCableSetup
-Filename: "{app}\dpdfnet-mic-bridge.exe"; Description: "Open DPDFNet Mic Bridge"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#BridgeName}.exe"; Description: "Open {#BridgeName}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 #include "vbcable-installed.iss"

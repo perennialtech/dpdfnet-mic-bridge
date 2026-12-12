@@ -14,7 +14,8 @@ import platform
 import queue
 import sys
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
+from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -31,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from .desktop_process import child_command
-from . import vbcable
+from . import APP_NAME, vbcable
 
 _AUDIO_WARNING = "Audio processing can't keep up. Others may hear gaps."
 
@@ -43,7 +44,7 @@ def _guidance(microphone):
 class BridgeWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("DPDFNet Mic Bridge")
+        self.setWindowTitle(APP_NAME)
         self.resize(560, 320)
         self.process = None
         self.closing = False
@@ -66,7 +67,7 @@ class BridgeWindow(QMainWindow):
                 self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),
                 self,
             )
-            self.tray.setToolTip("DPDFNet Mic Bridge")
+            self.tray.setToolTip(APP_NAME)
             self.tray.show()
         self.microphones = QComboBox()
         self.refresh = QPushButton("Refresh")
@@ -101,6 +102,8 @@ class BridgeWindow(QMainWindow):
             lambda: QApplication.clipboard().setText(self.log.toPlainText())
         )
         self.copy_details.hide()
+        self.open_logs = QPushButton("Open log folder")
+        self.open_logs.hide()
         layout = QVBoxLayout()
         layout.addWidget(QLabel("Microphone"))
         row = QHBoxLayout()
@@ -118,6 +121,7 @@ class BridgeWindow(QMainWindow):
         details = QHBoxLayout()
         details.addWidget(self.diagnostics)
         details.addWidget(self.copy_details)
+        details.addWidget(self.open_logs)
         layout.addLayout(details)
         layout.addWidget(self.log, 1)
         widget = QWidget()
@@ -141,6 +145,7 @@ class BridgeWindow(QMainWindow):
     def show_diagnostics(self, visible=True):
         self.log.setVisible(visible)
         self.copy_details.setVisible(visible)
+        self.open_logs.setVisible(visible and self.file_log is not None)
         self.diagnostics.setText("Hide details" if visible else "Show details")
 
     def spawn(self, mode, arguments):
@@ -382,14 +387,12 @@ class BridgeWindow(QMainWindow):
             self.log_message(line.decode("utf-8", errors="replace"))
 
     def notify_overload(self):
-        title = "DPDFNet Mic Bridge"
-        detail = _AUDIO_WARNING
         if platform.system() == "Linux":
             # Observe the exit status asynchronously. Successful process launch
             # does not mean the desktop notification server accepted the request.
             notifier = QProcess(self)
             notifier.setProgram("notify-send")
-            notifier.setArguments(["--app-name=DPDFNet Mic Bridge", title, detail])
+            notifier.setArguments([f"--app-name={APP_NAME}", APP_NAME, _AUDIO_WARNING])
             env = QProcessEnvironment.systemEnvironment()
             if getattr(sys, "frozen", False):
                 original = env.value("LD_LIBRARY_PATH_ORIG")
@@ -412,11 +415,13 @@ class BridgeWindow(QMainWindow):
                 3000, lambda process=notifier: self._notification_timeout(process)
             )
             return
-        self._notification_fallback(title, detail)
+        self._notification_fallback()
 
-    def _notification_fallback(self, title, detail):
+    def _notification_fallback(self):
         if self.tray is not None:
-            self.tray.showMessage(title, detail, QSystemTrayIcon.MessageIcon.Warning)
+            self.tray.showMessage(
+                APP_NAME, _AUDIO_WARNING, QSystemTrayIcon.MessageIcon.Warning
+            )
 
     def _notification_finished(self, process, code, status):
         self._complete_notification(
@@ -439,10 +444,7 @@ class BridgeWindow(QMainWindow):
             return
         self._notification_processes.remove(process)
         if not succeeded and not self.closing:
-            self._notification_fallback(
-                "DPDFNet Mic Bridge",
-                _AUDIO_WARNING,
-            )
+            self._notification_fallback()
         process.deleteLater()
         if self.closing and self.process is None and not self._notification_processes:
             QTimer.singleShot(0, self.close)
@@ -536,18 +538,19 @@ class BridgeWindow(QMainWindow):
 
 def desktop_main() -> int:
     app = QApplication.instance() or QApplication([sys.argv[0]])
+    app.setApplicationName(APP_NAME)
     try:
         window = BridgeWindow()
         with ExitStack() as cleanup:
-            directory = None
+            state = None
             if sys.platform == "win32" and os.getenv("LOCALAPPDATA"):
-                directory = Path(os.environ["LOCALAPPDATA"]) / "DPDFNet Mic Bridge"
+                state = Path(os.environ["LOCALAPPDATA"])
             elif sys.platform == "linux":
                 state = Path(os.getenv("XDG_STATE_HOME", ""))
                 if not state.is_absolute():
                     state = Path.home() / ".local/state"
-                directory = state / "dpdfnet-mic-bridge"
-            if directory is not None:
+            if state is not None:
+                directory = state / APP_NAME
                 try:
                     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
                     handler = RotatingFileHandler(
@@ -566,8 +569,13 @@ def desktop_main() -> int:
                     cleanup.callback(listener.stop)
                     window.file_log = logging.Logger("desktop")
                     window.file_log.addHandler(QueueHandler(messages))
+                    window.open_logs.clicked.connect(
+                        lambda: QDesktopServices.openUrl(
+                            QUrl.fromLocalFile(str(directory))
+                        )
+                    )
             window.show()
             return app.exec()
     except Exception as exc:
-        QMessageBox.critical(None, "DPDFNet Mic Bridge", str(exc))
+        QMessageBox.critical(None, APP_NAME, str(exc))
         return 2

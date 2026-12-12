@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 
+from .. import APP_NAME
 from .clients import client_environment, client_path
 from .virtual_mic import _run_checked, pulse_list
 
@@ -70,7 +71,7 @@ class PulseTransport:
             "--format=float32le",
             f"--rate={self.rate}",
             "--channels=1",
-            "--client-name=DPDFNet Mic Bridge",
+            f"--client-name={APP_NAME}",
         ]
         try:
             # Capture in 10 ms hops. Leave several 20 ms blocks of playback
