@@ -69,29 +69,50 @@ def test_desktop_child_uses_utf8_for_redirected_output(monkeypatch):
     assert "麦克风".encode() in output.getvalue()
 
 
-def test_desktop_worker_forwards_health_events_without_audio_thread_io(
-    monkeypatch, capsys
-):
-    import io
-    import json
+@pytest.fixture
+def run_worker(monkeypatch):
+    import os
+    import signal
     from dpdfnet_mic_bridge import desktop_process
     from dpdfnet_mic_bridge.bridge import runner
 
     monkeypatch.setattr(desktop_process.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+
+    def run(bridge):
+        def with_closed_pipe(args, stop, *callbacks):
+            assert stop.wait(1)
+            return bridge(args, stop, *callbacks)
+
+        monkeypatch.setattr(runner, "run_bridge", with_closed_pipe)
+        reader, writer = os.pipe()
+        os.close(writer)
+        previous = signal.getsignal(signal.SIGTERM)
+        try:
+            with os.fdopen(reader) as pipe:
+                monkeypatch.setattr(sys, "stdin", pipe)
+                assert (
+                    desktop_process.internal_command(
+                        ["_desktop-worker", "--device", "test-microphone"]
+                    )
+                    == 0
+                )
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+    return run
+
+
+def test_desktop_worker_forwards_health_events_without_audio_thread_io(
+    run_worker, capsys
+):
+    import json
 
     def fake_run(args, stop, ready, endpoints, health):
         health("degraded", 1.4, 1)
         health("healthy", 0.7, 2)
         return 0
 
-    monkeypatch.setattr(runner, "run_bridge", fake_run)
-    assert (
-        desktop_process.internal_command(
-            ["_desktop-worker", "--device", "test-microphone"]
-        )
-        == 0
-    )
+    run_worker(fake_run)
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert events == [
         {"event": "inference_health", "state": "degraded", "rtf": 1.4, "sequence": 1},
@@ -99,15 +120,9 @@ def test_desktop_worker_forwards_health_events_without_audio_thread_io(
     ]
 
 
-def test_desktop_worker_serializes_concurrent_json_events(monkeypatch, capsys):
-    import io
+def test_desktop_worker_serializes_concurrent_json_events(run_worker, capsys):
     import json
     import threading
-    from dpdfnet_mic_bridge import desktop_process
-    from dpdfnet_mic_bridge.bridge import runner
-
-    monkeypatch.setattr(desktop_process.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
 
     def fake_run(args, stop, ready, endpoints, health):
         def signal_ready():
@@ -121,27 +136,15 @@ def test_desktop_worker_serializes_concurrent_json_events(monkeypatch, capsys):
         thread.join()
         return 0
 
-    monkeypatch.setattr(runner, "run_bridge", fake_run)
-    assert (
-        desktop_process.internal_command(
-            ["_desktop-worker", "--device", "test-microphone"]
-        )
-        == 0
-    )
+    run_worker(fake_run)
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert len(events) == 200
     assert sum(event["event"] == "ready" for event in events) == 100
     assert sum(event["event"] == "inference_health" for event in events) == 100
 
 
-def test_desktop_worker_diagnostics_cannot_corrupt_health_events(monkeypatch, capsys):
-    import io
+def test_desktop_worker_diagnostics_cannot_corrupt_health_events(run_worker, capsys):
     import json
-    from dpdfnet_mic_bridge import desktop_process
-    from dpdfnet_mic_bridge.bridge import runner
-
-    monkeypatch.setattr(desktop_process.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
 
     def fake_run(args, stop, ready, endpoints, health):
         print("DIAG", end="", flush=True)
@@ -149,13 +152,7 @@ def test_desktop_worker_diagnostics_cannot_corrupt_health_events(monkeypatch, ca
         ready()
         return 0
 
-    monkeypatch.setattr(runner, "run_bridge", fake_run)
-    assert (
-        desktop_process.internal_command(
-            ["_desktop-worker", "--device", "test-microphone"]
-        )
-        == 0
-    )
+    run_worker(fake_run)
     captured = capsys.readouterr()
     assert captured.err == "DIAG"
     events = [json.loads(line) for line in captured.out.splitlines()]
@@ -165,26 +162,14 @@ def test_desktop_worker_diagnostics_cannot_corrupt_health_events(monkeypatch, ca
     ]
 
 
-def test_desktop_worker_ready_event_includes_selected_capture_name(monkeypatch, capsys):
-    import io
+def test_desktop_worker_ready_event_includes_selected_capture_name(run_worker, capsys):
     import json
-    from dpdfnet_mic_bridge import desktop_process
-    from dpdfnet_mic_bridge.bridge import runner
-
-    monkeypatch.setattr(desktop_process.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
 
     def fake_run(args, stop, ready, endpoints, health):
         ready("CABLE-A Output (Voice Chat)")
         return 0
 
-    monkeypatch.setattr(runner, "run_bridge", fake_run)
-    assert (
-        desktop_process.internal_command(
-            ["_desktop-worker", "--device", "test-microphone"]
-        )
-        == 0
-    )
+    run_worker(fake_run)
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert events == [{"event": "ready", "microphone": "CABLE-A Output (Voice Chat)"}]
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 from contextlib import redirect_stdout
 import json
 import os
@@ -76,30 +75,24 @@ def _start_control_reader(stop: threading.Event) -> None:
     # On Windows a blocking stdin read can stall native DLL initialization
     # (including NumPy) until the parent writes Stop. Keep the pipe idle
     # between reads, including while the worker is importing its dependencies.
-    windows = platform.system() == "Windows"
-    if windows:
-        fd = sys.stdin.fileno()
+    fd = sys.stdin.fileno()
+    if platform.system() == "Windows":
         os.set_blocking(fd, False)
 
     def read_control():
+        pending = b""
         try:
-            if windows:
-                pending = b""
-                while not stop.is_set():
-                    try:
-                        data = os.read(fd, 256)
-                    except BlockingIOError:
-                        stop.wait(0.05)
-                        continue
-                    if not data:  # Parent exited.
-                        break
-                    *lines, pending = (pending + data).split(b"\n")
-                    if any(line.strip() == b"stop" for line in lines):
-                        break
-            else:
-                for line in sys.stdin:
-                    if line.strip() == "stop":
-                        break
+            while not stop.is_set():
+                try:
+                    data = os.read(fd, 256)
+                except BlockingIOError:
+                    stop.wait(0.05)
+                    continue
+                if not data:  # Parent exited.
+                    break
+                *lines, pending = (pending + data).split(b"\n")
+                if any(line.strip() == b"stop" for line in lines):
+                    break
         finally:
             stop.set()
 
@@ -161,24 +154,19 @@ def internal_command(argv: list[str]) -> int:
         )
         print(json.dumps(desktop_inventory()), flush=True)
         return 0
-    if argv[0] == "_desktop-cleanup":
-        from .audio.virtual_mic import cleanup_owned_endpoint
+    match argv:
+        case ["_desktop-cleanup", sink, modules]:
+            from .audio.virtual_mic import cleanup_owned_endpoint
 
-        parser = argparse.ArgumentParser()
-        parser.add_argument("sink")
-        parser.add_argument("modules")
-        args = parser.parse_args(argv[1:])
-        cleanup_owned_endpoint(args.sink, json.loads(args.modules))
-        return 0
-    if argv[0] != "_desktop-worker":
-        raise ValueError("Unknown desktop child command")
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--device", required=True)
-    selected = parser.parse_args(argv[1:])
-    from .app import build_parser
+            cleanup_owned_endpoint(sink, json.loads(modules))
+            return 0
+        case ["_desktop-worker", "--device", device]:
+            from .app import build_parser
 
-    args = build_parser().parse_args(["run", "--realtime", "off"])
-    args.source = selected.device
+            args = build_parser().parse_args(["run"])
+            args.source = device
+        case _:
+            raise ValueError("Unknown desktop child command")
 
     stop = threading.Event()
     _start_control_reader(stop)
