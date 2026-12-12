@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import platform
 import threading
 import time
@@ -42,14 +43,15 @@ def run_bridge(
     from ..audio.inventory import query_audio_inventory
     from ..audio.stderr import silence_native_stderr
     from .config import open_route
+    from ..realtime_env.windows import process_tuning
+    from .health import monitor
     from .worker import EnhancementWorker
 
-    from ..realtime_env.windows import process_tuning
-
-    with process_tuning(args.realtime) as tuning:
+    with process_tuning(args.realtime) as tuning, ExitStack() as stream:
         print("Checking microphone and virtual cable route...", flush=True)
         route = open_route(args, query_audio_inventory())
         engine = route.engine
+        stream.callback(engine.stop)
         mic, playback = route.microphone, route.playback
         input_auto = args.input is None and args.source is None
         block_ms = route.block_size * 1000 / route.sample_rate
@@ -73,78 +75,81 @@ def run_bridge(
         for warning in tuning.warnings:
             print(f"  warn   {warning}")
 
+        print("Loading model...", flush=True)
+        start = time.perf_counter()
         try:
-            print("Loading model...", flush=True)
-            start = time.perf_counter()
-            try:
-                enhancer = load_enhancer(args.model, verbose=args.verbose)
-            except Exception as exc:
-                raise RuntimeError(
-                    f"Could not load DPDFNet model '{args.model}'.\nDetails: {exc}"
-                ) from exc
-            print(f"Model ready ({time.perf_counter()-start:.2f}s).")
-            if stop_event.is_set():
-                return 0
-
-            worker = EnhancementWorker(
-                engine,
-                enhancer,
-                sample_rate=route.sample_rate,
-                block_size=route.block_size,
-                realtime=args.realtime,
-                on_health=on_health,
-            )
-            print("Starting native audio...", flush=True)
-            with silence_native_stderr():
-                engine.start()
-            worker.start()
-            try:
-                print("Streaming." if on_ready else "Streaming. Ctrl+C stops.")
-                if on_ready:
-                    on_ready(route.app_microphone_name)
-                next_metrics = 0.0
-                while not stop_event.is_set():
-                    if worker.failure is not None:
-                        break
-                    active = engine.is_active()
-                    stats = engine.stats()
-                    _check_callback(stats)
-                    if not active:
-                        raise RuntimeError(
-                            "The audio stream stopped unexpectedly. Check devices and retry."
-                        )
-                    worker.observe_output_faults(stats)
-                    if on_ready is None and time.perf_counter() >= next_metrics:
-                        print("\r" + worker.metrics_line(), end="", flush=True)
-                        next_metrics = time.perf_counter() + 0.25
-                    stop_event.wait(0.1)
-            except KeyboardInterrupt:
-                print("\nStopping...")
-            finally:
-                stopped = worker.stop()
-        finally:
-            engine.stop()
-
-        if not stopped:
-            raise RuntimeError("The enhancement worker did not stop within 2 seconds.")
-        if worker.failure is not None:
+            enhancer = load_enhancer(args.model, verbose=args.verbose)
+        except Exception as exc:
             raise RuntimeError(
-                f"The enhancement worker stopped unexpectedly.\nDetails: {worker.failure}"
-            ) from worker.failure
+                f"Could not load DPDFNet model '{args.model}'.\nDetails: {exc}"
+            ) from exc
+        print(f"Model ready ({time.perf_counter()-start:.2f}s).")
+        if stop_event.is_set():
+            return 0
 
-        stats = engine.stats()
-        _check_callback(stats)
-        warnings = [f"{name}={count}" for name, count in stats.items() if count]
-        warnings.extend(worker.warning_lines())
-        warnings.extend(tuning.warnings)
-        if warnings:
-            print("\nAudio warnings: " + ", ".join(warnings))
-            command = f"{CLI_NAME} run --model {args.model} --input {mic.id} --latency {args.latency}"
-            if args.output is not None:
-                command += f" --output {playback.id}"
-            print(
-                f"Block sizing is automatic ({route.block_size} frames / {block_ms:.3f} ms). Retry with:\n  {command}"
-            )
-        else:
-            print("\nStopped cleanly.")
-        return 0
+        health = stream.enter_context(
+            monitor(route.block_size / route.sample_rate, on_health)
+        )
+        worker = EnhancementWorker(
+            engine,
+            enhancer,
+            sample_rate=route.sample_rate,
+            block_size=route.block_size,
+            realtime=args.realtime,
+            health=health,
+        )
+        print("Starting native audio...", flush=True)
+        with silence_native_stderr():
+            engine.start()
+        worker.start()
+        try:
+            print("Streaming." if on_ready else "Streaming. Ctrl+C stops.")
+            if on_ready:
+                on_ready(route.app_microphone_name)
+            next_metrics = 0.0
+            while not stop_event.is_set() and worker.failure is None:
+                active = engine.is_active()
+                stats = engine.stats()
+                _check_callback(stats)
+                if not active:
+                    raise RuntimeError(
+                        "The audio stream stopped unexpectedly. Check devices and retry."
+                    )
+                if health:
+                    health.observe_output_faults(
+                        stats["output_underrun_blocks"]
+                        + stats["output_ring_dropped_blocks"]
+                        + stats["output_stale_dropped_blocks"]
+                    )
+                if on_ready is None and time.perf_counter() >= next_metrics:
+                    print("\r" + worker.metrics_line(), end="", flush=True)
+                    next_metrics = time.perf_counter() + 0.25
+                stop_event.wait(0.1)
+        except KeyboardInterrupt:
+            print("\nStopping...")
+        finally:
+            stopped = worker.stop()
+
+    if not stopped:
+        raise RuntimeError("The enhancement worker did not stop within 2 seconds.")
+    if worker.failure is not None:
+        raise RuntimeError(
+            f"The enhancement worker stopped unexpectedly.\nDetails: {worker.failure}"
+        ) from worker.failure
+
+    stats = engine.stats()
+    _check_callback(stats)
+    warnings = [f"{name}={count}" for name, count in stats.items() if count]
+    warnings.extend(worker.warning_lines())
+    warnings.extend(tuning.warnings)
+    if warnings:
+        print("\nAudio warnings: " + ", ".join(warnings))
+        command = f"{CLI_NAME} run --model {args.model} --input {mic.id} --latency {args.latency}"
+        if args.output is not None:
+            command += f" --output {playback.id}"
+        print(
+            f"Block sizing is automatic ({route.block_size} frames / {block_ms:.3f} ms). Retry with:\n  {command}"
+        )
+    else:
+        print("\nStopped cleanly.")
+    return 0

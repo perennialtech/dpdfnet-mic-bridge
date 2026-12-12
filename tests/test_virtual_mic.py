@@ -1,104 +1,88 @@
-from types import SimpleNamespace
-
 import pytest
 
 from dpdfnet_mic_bridge.audio import virtual_mic as mic
 
 
 @pytest.fixture
-def linux(monkeypatch):
-    monkeypatch.setattr(mic.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(mic, "client_path", lambda name: name)
-
-
-def test_capture_failure_rolls_back_sink(linux, monkeypatch):
+def server(monkeypatch):
     calls = []
+    loaded = {}
 
-    def run(command, **kwargs):
-        calls.append(command)
-        if "module-remap-source" in command:
-            raise RuntimeError("capture failed")
-        return SimpleNamespace(stdout="41\n")
+    def pactl(command, *args, operation):
+        calls.append((command, *args))
+        if command == "load-module":
+            key = str(41 + len(loaded))
+            loaded[key] = (args[0], " ".join(args[1:]))
+            return key
+        assert command == "unload-module"
+        del loaded[args[0]]
 
-    unloaded = []
-    monkeypatch.setattr(
-        mic, "cleanup_owned_endpoint", lambda sink, ids: unloaded.extend(ids)
-    )
-    monkeypatch.setattr(mic, "_run_checked", run)
-    monkeypatch.setattr(
-        mic, "_unload_virtual_mic_module", lambda pactl, ids: unloaded.extend(ids)
-    )
-    with pytest.raises(RuntimeError, match="capture failed"):
-        with mic.managed_linux_virtual_mic(enabled=True):
+    monkeypatch.setattr(mic, "pactl", pactl)
+    monkeypatch.setattr(mic, "loaded_modules", lambda: loaded)
+    return calls, loaded
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("capture failed"), KeyboardInterrupt()]
+)
+def test_capture_failure_rolls_back_sink(server, monkeypatch, failure):
+    calls, loaded = server
+    pactl = mic.pactl
+
+    def fail(*args, **kwargs):
+        if "module-remap-source" in args:
+            raise failure
+        return pactl(*args, **kwargs)
+
+    monkeypatch.setattr(mic, "pactl", fail)
+    with pytest.raises(type(failure)) as raised:
+        with mic.virtual_mic(48000):
             pytest.fail("Monitor-only setup must not succeed")
-    assert unloaded == ["41"]
+    assert raised.value is failure
+    assert calls[-1] == ("unload-module", "41")
+    assert not loaded
 
 
-def test_owned_endpoints_are_unique_and_cleaned(linux, monkeypatch):
-    names, unloaded = [], []
-    monkeypatch.setattr(
-        mic,
-        "_load_virtual_mic_module",
-        lambda pactl, name, notify, sample_rate: names.append(name) or ["41", "42"],
-    )
-    monkeypatch.setattr(mic, "_wait_for_virtual_sink", lambda name: None)
-    monkeypatch.setattr(
-        mic, "cleanup_owned_endpoint", lambda sink, ids: unloaded.append(ids)
-    )
-    monkeypatch.setattr(
-        mic, "_unload_virtual_mic_module", lambda pactl, ids: unloaded.append(ids)
-    )
+def test_owned_endpoints_are_unique_and_cleaned(server, monkeypatch):
+    calls, loaded = server
+    names = []
+    monkeypatch.setattr(mic, "wait_for_endpoints", names.append)
     for _ in range(2):
-        with mic.managed_linux_virtual_mic(enabled=True) as endpoint:
-            assert endpoint.capture_name == endpoint.render_name + "_capture"
-            assert endpoint.module_ids == ("41", "42")
+        events = []
+        with mic.virtual_mic(48000, lambda *args: events.append(args)) as sink:
+            assert names[-1] == sink
+            assert f"source_name={sink}_capture" in loaded["42"][1]
+            assert events == [(sink, ("41",)), (sink, ("41", "42"))]
+        assert calls[-2:] == [("unload-module", "42"), ("unload-module", "41")]
+        assert not loaded
     assert len(set(names)) == 2
-    assert unloaded == [["41", "42"], ["41", "42"]]
 
 
-def test_endpoint_visibility_failure_cleans_both_modules(linux, monkeypatch):
-    monkeypatch.setattr(mic, "_load_virtual_mic_module", lambda *args: ["41", "42"])
-    monkeypatch.setattr(
-        mic,
-        "_wait_for_virtual_sink",
-        lambda name: (_ for _ in ()).throw(RuntimeError("invisible")),
-    )
-    unloaded = []
-    monkeypatch.setattr(
-        mic, "cleanup_owned_endpoint", lambda sink, ids: unloaded.extend(ids)
-    )
-    monkeypatch.setattr(
-        mic, "_unload_virtual_mic_module", lambda pactl, ids: unloaded.extend(ids)
-    )
+def test_endpoint_visibility_failure_cleans_both_modules(server, monkeypatch):
+    calls, loaded = server
+
+    def fail(name):
+        raise RuntimeError("invisible")
+
+    monkeypatch.setattr(mic, "wait_for_endpoints", fail)
     with pytest.raises(RuntimeError, match="invisible"):
-        with mic.managed_linux_virtual_mic(enabled=True):
-            pass
-    assert unloaded == ["41", "42"]
+        with mic.virtual_mic(48000):
+            pytest.fail("Invisible endpoints must not be used")
+    assert calls[-2:] == [("unload-module", "42"), ("unload-module", "41")]
+    assert not loaded
 
 
-def test_recovery_never_unloads_reused_unrelated_ids(linux, monkeypatch):
+def test_recovery_never_unloads_reused_unrelated_ids(server):
+    calls, loaded = server
     sink = "dpdfnet_mic_bridge_" + "a" * 32
-    monkeypatch.setattr(
-        mic,
-        "pulse_list",
-        lambda kind: [
-            {"index": 41, "name": "module-null-sink", "argument": f"sink_name={sink}"},
-            {
-                "index": 42,
-                "name": "module-null-sink",
-                "argument": "sink_name=user_audio",
-            },
-        ],
-    )
-    unloaded = []
-    monkeypatch.setattr(
-        mic, "_unload_virtual_mic_module", lambda pactl, ids: unloaded.extend(ids)
-    )
-    mic.cleanup_owned_endpoint(sink, ["41", "42"])
-    assert unloaded == ["41"]
+    loaded["41"] = ("module-null-sink", f"sink_name={sink}")
+    loaded["42"] = ("module-null-sink", "sink_name=user_audio")
+    loaded["43"] = ("module-remap-source", f"master={sink}.monitor source_name=other")
+    mic.cleanup_owned_endpoint(sink, ["41", "42", "43"])
+    assert calls == [("unload-module", "41")]
 
 
-def test_verifies_sink_and_capture_source(linux, monkeypatch):
+def test_verifies_sink_and_capture_source(monkeypatch):
     calls = []
 
     def listing(kind):
@@ -106,38 +90,26 @@ def test_verifies_sink_and_capture_source(linux, monkeypatch):
         return [{"name": "owned" if kind == "sinks" else "owned_capture"}]
 
     monkeypatch.setattr(mic, "pulse_list", listing)
-    mic._wait_for_virtual_sink("owned")
+    mic.wait_for_endpoints("owned")
     assert calls == ["sinks", "sources"]
 
 
-def test_module_ids_use_portable_short_listing(linux, monkeypatch):
-    calls = []
+def test_module_ids_use_portable_short_listing(monkeypatch):
+    def pactl(*args, operation):
+        assert args == ("list", "short", "modules")
+        return "1\tlibpipewire-module-rt\t{\n nice.level = -11\n}\n536870918\tmodule-null-sink\tsink_name=owned\t\n"
 
-    def run(command, **kwargs):
-        calls.append(command)
-        return SimpleNamespace(
-            stdout="1\tlibpipewire-module-rt\t{\n nice.level = -11\n}\n536870918\tmodule-null-sink\tsink_name=owned\t\n"
-        )
-
-    monkeypatch.setattr(mic, "_run_checked", run)
-    assert mic.pulse_list("modules") == [
-        {"index": 1, "name": "libpipewire-module-rt", "argument": "{"},
-        {"index": 536870918, "name": "module-null-sink", "argument": "sink_name=owned"},
-    ]
-    assert calls == [("pactl", "list", "short", "modules")]
+    monkeypatch.setattr(mic, "pactl", pactl)
+    assert mic.loaded_modules() == {
+        "1": ("libpipewire-module-rt", "{"),
+        "536870918": ("module-null-sink", "sink_name=owned"),
+    }
 
 
-def test_virtual_sink_preserves_float_output_at_model_rate(monkeypatch):
-    calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        return SimpleNamespace(stdout=f"{40 + len(calls)}\n")
-
-    monkeypatch.setattr(mic, "_run_checked", run)
-    assert mic._load_virtual_mic_module("pactl", "owned", sample_rate=16000) == [
-        "41",
-        "42",
-    ]
-    assert "format=float32le" in calls[0]
-    assert "rate=16000" in calls[0]
+def test_virtual_sink_preserves_float_output_at_model_rate(server, monkeypatch):
+    calls, loaded = server
+    monkeypatch.setattr(mic, "wait_for_endpoints", lambda name: None)
+    with mic.virtual_mic(16000):
+        assert list(loaded) == ["41", "42"]
+        assert "format=float32le" in calls[0]
+        assert "rate=16000" in calls[0]
