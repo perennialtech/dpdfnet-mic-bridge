@@ -34,7 +34,16 @@ from PySide6.QtWidgets import (
 from .desktop_process import child_command
 from . import APP_NAME, vbcable
 
+_NOTIFICATION_TIMEOUT_MS = 3000
 _AUDIO_WARNING = "Audio processing can't keep up. Others may hear gaps."
+
+
+def row(*widgets, stretch_first=0):
+    layout = QHBoxLayout()
+    for widget in widgets:
+        layout.addWidget(widget)
+    layout.setStretch(0, stretch_first)
+    return layout
 
 
 def _guidance(microphone):
@@ -55,7 +64,6 @@ class BridgeWindow(QMainWindow):
         self.file_log = None
         self.mode = ""
         self.forced = False
-        self.worker_failed = False
         self.inference_degraded = False
         self._health_sequence = 0
         self._notification_processes = set()
@@ -106,23 +114,13 @@ class BridgeWindow(QMainWindow):
         self.open_logs.hide()
         layout = QVBoxLayout()
         layout.addWidget(QLabel("Microphone"))
-        row = QHBoxLayout()
-        row.addWidget(self.microphones, 1)
-        row.addWidget(self.refresh)
-        layout.addLayout(row)
+        layout.addLayout(row(self.microphones, self.refresh, stretch_first=1))
         layout.addWidget(self.driver)
         layout.addWidget(self.install_driver)
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.start)
-        buttons.addWidget(self.stop)
-        layout.addLayout(buttons)
+        layout.addLayout(row(self.start, self.stop))
         layout.addWidget(self.status)
         layout.addWidget(self.guidance)
-        details = QHBoxLayout()
-        details.addWidget(self.diagnostics)
-        details.addWidget(self.copy_details)
-        details.addWidget(self.open_logs)
-        layout.addLayout(details)
+        layout.addLayout(row(self.diagnostics, self.copy_details, self.open_logs))
         layout.addWidget(self.log, 1)
         widget = QWidget()
         widget.setLayout(layout)
@@ -150,14 +148,15 @@ class BridgeWindow(QMainWindow):
 
     def spawn(self, mode, arguments):
         self.mode = mode
+        self.refresh.setEnabled(False)
+        self.start.setEnabled(False)
+        self.stop.setEnabled(mode == "worker")
+        self.microphones.setEnabled(mode == "inventory")
+        if platform.system() == "Windows" and mode != "cleanup":
+            self.deadline.start(90000)
         self.buffer = b""
         self.error_buffer = b""
         self.process = QProcess(self)
-        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
-        env = QProcessEnvironment.systemEnvironment()
-        env.insert("PYTHONUNBUFFERED", "1")
-        env.insert("PYTHONIOENCODING", "utf-8")
-        self.process.setProcessEnvironment(env)
         self.process.readyReadStandardOutput.connect(self.read_output)
         self.process.readyReadStandardError.connect(self.read_error)
         self.process.finished.connect(self.finished)
@@ -166,34 +165,23 @@ class BridgeWindow(QMainWindow):
         self.process.start(executable, arguments)
 
     def discover(self):
-        self.start.setEnabled(False)
-        self.refresh.setEnabled(False)
         self.microphones.clear()
         self.stopping = False
         self.status.setText("Checking microphones…")
         self.log_message(self.status.text())
-        if platform.system() == "Windows":
-            self.deadline.start(90000)
         self.spawn("inventory", ["_desktop-inventory"])
 
     def start_bridge(self):
         if self.process is not None:
             return
-        self.start.setEnabled(False)
-        self.refresh.setEnabled(False)
-        self.microphones.setEnabled(False)
-        self.stop.setEnabled(True)
         self.endpoint = None
         self.stopping = self.forced = False
-        self.worker_failed = False
         self.inference_degraded = False
         self._health_sequence = 0
         if platform.system() == "Windows":
             self.guidance.setText(_guidance("CABLE Output"))
         self.status.setText("Starting microphone…")
         self.log_message(f"Starting {self.microphones.currentText()}…")
-        if platform.system() == "Windows":
-            self.deadline.start(90000)
         self.spawn(
             "worker",
             ["_desktop-worker", "--device", str(self.microphones.currentData())],
@@ -300,7 +288,6 @@ class BridgeWindow(QMainWindow):
             self.microphones.addItem(item["name"], item["key"])
         self.driver.setVisible(not driver_ready)
         self.install_driver.hide()
-        self.start.setEnabled(bool(microphones) and driver_ready)
         if driver_ready:
             status = (
                 "Ready to start."
@@ -403,17 +390,15 @@ class BridgeWindow(QMainWindow):
             notifier.setProcessEnvironment(env)
             self._notification_processes.add(notifier)
             notifier.finished.connect(
-                lambda code, status, process=notifier: self._notification_finished(
-                    process, code, status
+                lambda code, status: self._complete_notification(
+                    notifier, code == 0 and status == QProcess.ExitStatus.NormalExit
                 )
             )
             notifier.errorOccurred.connect(
-                lambda error, process=notifier: self._notification_error(process, error)
+                lambda error: self._notification_error(notifier, error)
             )
             notifier.start()
-            QTimer.singleShot(
-                3000, lambda process=notifier: self._notification_timeout(process)
-            )
+            QTimer.singleShot(_NOTIFICATION_TIMEOUT_MS, notifier, notifier.kill)
             return
         self._notification_fallback()
 
@@ -423,21 +408,11 @@ class BridgeWindow(QMainWindow):
                 APP_NAME, _AUDIO_WARNING, QSystemTrayIcon.MessageIcon.Warning
             )
 
-    def _notification_finished(self, process, code, status):
-        self._complete_notification(
-            process, code == 0 and status == QProcess.ExitStatus.NormalExit
-        )
-
     def _notification_error(self, process, error):
         # Crashed is also emitted when kill() is requested. The finished
         # signal, not that error, establishes that the child has exited.
         if error == QProcess.ProcessError.FailedToStart:
             self._complete_notification(process, False)
-
-    def _notification_timeout(self, process):
-        if process in self._notification_processes:
-            # Wait for QProcess.finished before releasing the running child.
-            process.kill()
 
     def _complete_notification(self, process, succeeded):
         if process not in self._notification_processes:
@@ -460,24 +435,19 @@ class BridgeWindow(QMainWindow):
         self.read_error()
         self.log_message(self.buffer.decode("utf-8", errors="replace"))
         self.log_message(self.error_buffer.decode("utf-8", errors="replace"))
-        previous_mode = self.mode
         if code or exit_status == QProcess.ExitStatus.CrashExit:
             result = (
                 "crashed" if exit_status == QProcess.ExitStatus.CrashExit else "exited"
             )
             self.log_message(
-                f"The {previous_mode} process {result} with code {code} "
+                f"The {self.mode} process {result} with code {code} "
                 f"(0x{code & 0xFFFFFFFF:08X})."
             )
             code = code or 2
-        if previous_mode == "worker":
-            self.worker_failed = self.forced or (code != 0 and not self.stopping)
-        if previous_mode == "cleanup" and self.worker_failed:
-            code = code or 2
-        process = self.process
+        self.process.deleteLater()
         self.process = None
-        process.deleteLater()
-        if previous_mode == "worker" and self.endpoint is not None:
+        if self.mode == "worker" and self.endpoint is not None:
+            self.worker_failed = self.forced or (code != 0 and not self.stopping)
             endpoint, self.endpoint = self.endpoint, None
             # The child normally cleaned up already. Verify ownership before a
             # recovery pass, including when a native crash skipped its finally.
@@ -489,19 +459,23 @@ class BridgeWindow(QMainWindow):
             if code != 0 and not self.stopping:
                 self.show_diagnostics()
             return
+        if self.mode == "cleanup" and self.worker_failed:
+            code = code or 2
         self.stop.setEnabled(False)
         self.refresh.setEnabled(True)
         self.microphones.setEnabled(True)
-        if previous_mode != "inventory":
-            self.start.setEnabled(
-                self.microphones.count() > 0 and self.driver.isHidden()
-            )
-            if code == 0:
-                self.status.setText("Stopped.")
+        # A ready inventory may arrive before the child releases its process slot.
+        self.start.setEnabled(
+            (self.mode != "inventory" or code == 0)
+            and self.microphones.count() > 0
+            and self.driver.isHidden()
+        )
+        if self.mode != "inventory" and code == 0:
+            self.status.setText("Stopped.")
         if code != 0:
             self.status.setText(
                 "Couldn't list microphones. Check details and click Refresh."
-                if previous_mode == "inventory"
+                if self.mode == "inventory"
                 else "Audio failed. Check details, then click Refresh."
             )
             self.show_diagnostics()
@@ -509,18 +483,16 @@ class BridgeWindow(QMainWindow):
             self.close()
 
     def closeEvent(self, event):
+        self.closing = True
         if self.process is not None:
-            self.closing = True
-            if self.mode == "worker":
-                if not self.stopping:
-                    self.stop_bridge()
+            if self.mode == "worker" and not self.stopping:
+                self.stop_bridge()
             elif self.mode == "inventory":
                 self.process.kill()
             event.ignore()
         else:
             # Leave the window alive until QProcess.finished releases each
             # notifier. Closing must neither block Qt nor delete live children.
-            self.closing = True
             self.vbcable_setup_timer.stop()
             if self.vbcable_setup_process is not None:
                 self.vbcable_setup_process.close()

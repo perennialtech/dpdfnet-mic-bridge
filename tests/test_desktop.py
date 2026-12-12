@@ -1,3 +1,6 @@
+import json
+import time
+from types import SimpleNamespace
 from pathlib import Path
 import os
 import sys
@@ -6,10 +9,19 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QProcess, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from dpdfnet_mic_bridge import vbcable
+from dpdfnet_mic_bridge import desktop, vbcable
 from dpdfnet_mic_bridge.desktop import BridgeWindow
+
+
+@pytest.fixture
+def app(monkeypatch):
+    application = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
+    yield application
+    application.processEvents()
 
 
 class VendorSetup:
@@ -26,27 +38,20 @@ class VendorSetup:
         self.closed = True
 
 
-def test_window_has_no_basic_model_or_output_controls(monkeypatch):
-    app = QApplication.instance() or QApplication([])
-    # Qt signal connections need a real callable, not unittest.mock objects.
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
+def test_window_has_no_basic_model_or_output_controls(app, monkeypatch):
     window = BridgeWindow()
     assert window.windowTitle() == "dpdfnet-mic-bridge"
     assert not window.start.isEnabled()
     assert not window.stop.isEnabled()
     assert window.log.isHidden()
     window.close()
-    app.processEvents()
 
 
-def test_windows_startup_times_out_and_shows_diagnostics(monkeypatch):
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
+def test_windows_startup_times_out_and_shows_diagnostics(app, monkeypatch):
     monkeypatch.setattr("dpdfnet_mic_bridge.desktop.platform.system", lambda: "Windows")
-    app = QApplication.instance() or QApplication([])
     window = BridgeWindow()
-    monkeypatch.setattr(
-        window, "spawn", lambda mode, args: setattr(window, "mode", mode)
-    )
+
+    monkeypatch.setattr(QProcess, "start", lambda *_: None)
     window.start_bridge()
     assert window.deadline.isActive()
 
@@ -66,14 +71,10 @@ def test_windows_startup_times_out_and_shows_diagnostics(monkeypatch):
     window.deadline.stop()
     window.process = None
     window.close()
-    app.processEvents()
 
 
-def test_health_events_update_status_and_notify_once(monkeypatch):
-    import json
+def test_health_events_update_status_and_notify_once(app, monkeypatch):
 
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     window = BridgeWindow()
     window.mode = "worker"
     notified = []
@@ -127,15 +128,12 @@ def test_health_events_update_status_and_notify_once(monkeypatch):
     assert window.status.text() == "Noise reduction is on."
     window.process = None
     window.close()
-    app.processEvents()
 
 
-def test_vbcable_installer_blocks_parallel_setup_and_retries_after_exit(monkeypatch):
-    import json
-    from types import SimpleNamespace
+def test_vbcable_installer_blocks_parallel_setup_and_retries_after_exit(
+    app, monkeypatch
+):
 
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     monkeypatch.setattr("dpdfnet_mic_bridge.desktop.platform.system", lambda: "Windows")
     monkeypatch.setattr(vbcable, "driver_installed", lambda: False)
     monkeypatch.setattr(vbcable, "bundled_setup", lambda: "vendor-installer")
@@ -186,15 +184,13 @@ def test_vbcable_installer_blocks_parallel_setup_and_retries_after_exit(monkeypa
     assert window.install_driver.isHidden()
 
     window.close()
-    app.processEvents()
     assert launches[1].closed
 
 
 def test_vbcable_registered_after_setup_exit_cannot_launch_vendor_uninstaller(
+    app,
     monkeypatch,
 ):
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     installed = [False]
     monkeypatch.setattr(vbcable, "driver_installed", lambda: installed[0])
     monkeypatch.setattr(vbcable, "bundled_setup", lambda: "vendor-installer")
@@ -221,17 +217,10 @@ def test_vbcable_registered_after_setup_exit_cannot_launch_vendor_uninstaller(
     assert launches == [True]
 
     window.close()
-    app.processEvents()
 
 
-def test_failed_notify_send_falls_back_to_tray(monkeypatch, tmp_path):
-    import time
-    from types import SimpleNamespace
+def test_failed_notify_send_falls_back_to_tray(app, monkeypatch, tmp_path):
 
-    from dpdfnet_mic_bridge import desktop
-
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     monkeypatch.setattr(desktop.platform, "system", lambda: "Linux")
     notifier = tmp_path / "notify-send"
     notifier.write_text("#!/bin/sh\nexit 17\n")
@@ -248,26 +237,19 @@ def test_failed_notify_send_falls_back_to_tray(monkeypatch, tmp_path):
     assert len(messages) == 1
     assert not window._notification_processes
     window.close()
-    app.processEvents()
 
 
-def test_worker_diagnostics_are_read_from_stderr(monkeypatch):
-    from types import SimpleNamespace
+def test_worker_diagnostics_are_read_from_stderr(app, monkeypatch):
 
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     window = BridgeWindow()
     window.process = SimpleNamespace(readAllStandardError=lambda: b"worker log\n")
     window.read_error()
     assert "worker log" in window.log.toPlainText()
     window.process = None
     window.close()
-    app.processEvents()
 
 
-def test_vbcable_failed_launch_allows_retry(monkeypatch):
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
+def test_vbcable_failed_launch_allows_retry(app, monkeypatch):
     monkeypatch.setattr(vbcable, "driver_installed", lambda: False)
     monkeypatch.setattr(
         QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes
@@ -291,20 +273,11 @@ def test_vbcable_failed_launch_allows_retry(monkeypatch):
     assert window.vbcable_setup_running()
 
     window.close()
-    app.processEvents()
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="POSIX notify-send fixture")
-def test_notify_send_timeout_waits_for_child_exit(monkeypatch, tmp_path, capfd):
-    import time
-    from types import SimpleNamespace
+def test_notify_send_timeout_waits_for_child_exit(app, monkeypatch, tmp_path, capfd):
 
-    from PySide6.QtCore import QProcess
-
-    from dpdfnet_mic_bridge import desktop
-
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     monkeypatch.setattr(desktop.platform, "system", lambda: "Linux")
     notifier = tmp_path / "notify-send"
     notifier.write_text("#!/bin/sh\nsleep 30\n")
@@ -313,6 +286,7 @@ def test_notify_send_timeout_waits_for_child_exit(monkeypatch, tmp_path, capfd):
     window = BridgeWindow()
     messages = []
     window.tray = SimpleNamespace(showMessage=lambda *args: messages.append(args))
+    monkeypatch.setattr(desktop, "_NOTIFICATION_TIMEOUT_MS", 200)
     window.notify_overload()
     deadline = time.monotonic() + 2
     while time.monotonic() < deadline:
@@ -328,7 +302,6 @@ def test_notify_send_timeout_waits_for_child_exit(monkeypatch, tmp_path, capfd):
     # A crash error may arrive before finished, particularly after kill().
     window._notification_error(process, QProcess.ProcessError.Crashed)
     assert process in window._notification_processes
-    window._notification_timeout(process)
     deadline = time.monotonic() + 3
     while window._notification_processes and time.monotonic() < deadline:
         app.processEvents()
@@ -336,20 +309,14 @@ def test_notify_send_timeout_waits_for_child_exit(monkeypatch, tmp_path, capfd):
     assert not window._notification_processes
     assert len(messages) == 1
     window.close()
-    app.processEvents()
     assert "Destroyed while process" not in capfd.readouterr().err
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="POSIX notify-send fixture")
-def test_closing_window_waits_for_running_notification(monkeypatch, tmp_path, capfd):
-    import time
+def test_closing_window_waits_for_running_notification(
+    app, monkeypatch, tmp_path, capfd
+):
 
-    from PySide6.QtCore import QProcess
-
-    from dpdfnet_mic_bridge import desktop
-
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     monkeypatch.setattr(desktop.platform, "system", lambda: "Linux")
     notifier = tmp_path / "notify-send"
     notifier.write_text("#!/bin/sh\nsleep 30\n")
@@ -377,11 +344,8 @@ def test_closing_window_waits_for_running_notification(monkeypatch, tmp_path, ca
     assert "Destroyed while process" not in capfd.readouterr().err
 
 
-def test_ready_event_displays_actual_windows_capture_name(monkeypatch):
-    import json
+def test_ready_event_displays_actual_windows_capture_name(app, monkeypatch):
 
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
-    app = QApplication.instance() or QApplication([])
     window = BridgeWindow()
     window.mode = "worker"
     name = "CABLE-A Output (Voice <Chat>)"
@@ -396,12 +360,9 @@ def test_ready_event_displays_actual_windows_capture_name(monkeypatch):
     assert window.status.text() == "Noise reduction is on."
     window.process = None
     window.close()
-    app.processEvents()
 
 
-def test_diagnostics_button_matches_visibility(monkeypatch):
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
+def test_diagnostics_button_matches_visibility(app, monkeypatch):
     window = BridgeWindow()
     assert window.log.isHidden()
     assert window.copy_details.isHidden()
@@ -421,25 +382,24 @@ def test_diagnostics_button_matches_visibility(monkeypatch):
     assert not window.log.isHidden()
     assert window.diagnostics.text() == "Hide details"
     window.close()
-    app.processEvents()
 
 
-def test_inventory_status_distinguishes_no_microphones_from_ready(monkeypatch):
-    import json
-    from types import SimpleNamespace
+def test_inventory_status_distinguishes_no_microphones_from_ready(app, monkeypatch):
 
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     window = BridgeWindow()
     window.mode = "inventory"
 
     def inventory(microphones):
+        data = json.dumps({"microphones": microphones, "driver_ready": True}) + "\n"
+        chunks = iter([data.encode(), b""])
         window.process = SimpleNamespace(
-            readAllStandardOutput=lambda: (
-                json.dumps({"microphones": microphones, "driver_ready": True}) + "\n"
-            ).encode()
+            readAllStandardOutput=lambda: next(chunks),
+            readAllStandardError=lambda: b"",
+            deleteLater=lambda: None,
         )
         window.read_output()
+        assert not window.start.isEnabled()
+        window.finished(0, QProcess.ExitStatus.NormalExit)
 
     inventory([])
     assert (
@@ -451,16 +411,10 @@ def test_inventory_status_distinguishes_no_microphones_from_ready(monkeypatch):
     assert window.start.isEnabled()
     window.process = None
     window.close()
-    app.processEvents()
 
 
-def test_inventory_error_shows_details(monkeypatch):
-    from types import SimpleNamespace
+def test_inventory_error_shows_details(app, monkeypatch):
 
-    from PySide6.QtCore import QProcess
-
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     window = BridgeWindow()
     window.mode = "inventory"
     window.process = SimpleNamespace(
@@ -477,16 +431,10 @@ def test_inventory_error_shows_details(monkeypatch):
     assert "device enumeration failed" in window.log.toPlainText()
     assert "inventory process crashed with code 2" in window.log.toPlainText()
     window.close()
-    app.processEvents()
 
 
-def test_copy_details_preserves_split_utf8_and_windows_crash_code(monkeypatch):
-    from types import SimpleNamespace
+def test_copy_details_preserves_split_utf8_and_windows_crash_code(app, monkeypatch):
 
-    from PySide6.QtCore import QProcess
-
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     window = BridgeWindow()
     window.mode = "worker"
     data = "Opening 麦克风\r\nLast message".encode()
@@ -506,16 +454,11 @@ def test_copy_details_preserves_split_utf8_and_windows_crash_code(monkeypatch):
     assert "Last message" in copied
     assert "0xC0000005" in copied
     window.close()
-    app.processEvents()
 
 
 @pytest.mark.parametrize("system", ["win32", "linux"])
-def test_log_survives_window_exit_and_rotates(monkeypatch, tmp_path, system):
-    from PySide6.QtCore import QTimer
+def test_log_survives_window_exit_and_rotates(app, monkeypatch, tmp_path, system):
 
-    from dpdfnet_mic_bridge import desktop
-
-    app = QApplication.instance() or QApplication([])
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setattr(sys, "platform", system)
@@ -550,10 +493,8 @@ def test_log_survives_window_exit_and_rotates(monkeypatch, tmp_path, system):
 
 
 @pytest.mark.parametrize("state", [None, "", "relative"])
-def test_linux_logs_default_to_private_home_state(monkeypatch, tmp_path, state):
-    from dpdfnet_mic_bridge import desktop
+def test_linux_logs_default_to_private_home_state(app, monkeypatch, tmp_path, state):
 
-    app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
@@ -575,12 +516,8 @@ def test_linux_logs_default_to_private_home_state(monkeypatch, tmp_path, state):
         assert log.parent.stat().st_mode & 0o077 == 0
 
 
-def test_missing_vbcable_without_bundled_setup_links_to_vendor(monkeypatch):
-    import json
-    from types import SimpleNamespace
+def test_missing_vbcable_without_bundled_setup_links_to_vendor(app, monkeypatch):
 
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     monkeypatch.setattr("dpdfnet_mic_bridge.desktop.platform.system", lambda: "Windows")
     monkeypatch.setattr(vbcable, "driver_installed", lambda: False)
     monkeypatch.setattr(vbcable, "bundled_setup", lambda: None)
@@ -602,15 +539,12 @@ def test_missing_vbcable_without_bundled_setup_links_to_vendor(monkeypatch):
     assert "Install VB-CABLE, restart Windows" in window.status.text()
     window.process = None
     window.close()
-    app.processEvents()
 
 
-def test_registered_vbcable_without_audio_endpoints_recommends_restart(monkeypatch):
-    import json
-    from types import SimpleNamespace
+def test_registered_vbcable_without_audio_endpoints_recommends_restart(
+    app, monkeypatch
+):
 
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     monkeypatch.setattr("dpdfnet_mic_bridge.desktop.platform.system", lambda: "Windows")
     monkeypatch.setattr(vbcable, "driver_installed", lambda: True)
     window = BridgeWindow()
@@ -629,4 +563,3 @@ def test_registered_vbcable_without_audio_endpoints_recommends_restart(monkeypat
     assert window.install_driver.isHidden()
     window.process = None
     window.close()
-    app.processEvents()
