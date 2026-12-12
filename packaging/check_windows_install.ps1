@@ -5,7 +5,10 @@ $programs = [Environment]::GetFolderPath('Programs')
 $shortcut = Join-Path $programs 'dpdfnet-mic-bridge.lnk'
 $legacy = Join-Path $programs 'DPDFNet Mic Bridge.lnk'
 foreach ($iteration in 1..2) {
-    if ($iteration -eq 2) { Move-Item $shortcut $legacy }
+    if ($iteration -eq 2) {
+        Move-Item $shortcut $legacy
+        Rename-Item $metadata[0].FullName 'dpdfnet_mic_bridge-0.0.0.dist-info'
+    }
     $taskChoices = Join-Path $env:RUNNER_TEMP "bridge-tasks-$iteration.ini"
     Remove-Item $taskChoices -ErrorAction SilentlyContinue
     $process = Start-Process -FilePath $Installer -ArgumentList @("/SAVEINF=`"$taskChoices`"", '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$directory`"") -Wait -PassThru
@@ -18,6 +21,10 @@ foreach ($iteration in 1..2) {
         throw "Installer did not record tasks for run $iteration"
     }
     if (-not (Test-Path $shortcut) -or (Test-Path $legacy)) { throw "Start menu shortcut migration failed" }
+    $metadata = @(Get-ChildItem "$directory\_internal" -Directory -Filter 'dpdfnet_mic_bridge-*.dist-info')
+    if ($metadata.Count -ne 1 -or $metadata[0].Name -eq 'dpdfnet_mic_bridge-0.0.0.dist-info') {
+        throw "Expected only the installed version's package metadata"
+    }
     $vendor = Join-Path $directory 'vendor\vbcable'
     foreach ($name in @('VBCABLE_Setup_x64.exe', 'vbMmeCable64_win10.inf', 'vbaudio_cable64_win10.cat', 'readme.txt')) {
         if (-not (Test-Path (Join-Path $vendor $name))) { throw "Bundled VB-CABLE is missing $name" }

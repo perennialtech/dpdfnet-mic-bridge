@@ -33,6 +33,8 @@ Source: "..\build\vbcable\*"; DestDir: "{app}\vendor\vbcable"; Flags: ignorevers
 Name: "installvbcable"; Description: "Install VB-CABLE virtual audio driver (by VB-Audio; donationware, www.vb-cable.com; administrator approval and restart required)"; GroupDescription: "Optional Windows driver:"; Flags: unchecked; Check: not VBCableInstalled
 
 [InstallDelete]
+; Version discovery can select an older wheel's metadata after an in-place upgrade.
+Type: filesandordirs; Name: "{app}\_internal\dpdfnet_mic_bridge-*.dist-info"
 Type: files; Name: "{autoprograms}\DPDFNet Mic Bridge.lnk"
 
 [Icons]
