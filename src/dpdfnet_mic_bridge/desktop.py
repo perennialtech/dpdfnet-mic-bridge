@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
+from datetime import datetime
 import json
 from html import escape
+import logging
+from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
+import os
+from pathlib import Path
 import platform
+import queue
 import sys
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
@@ -42,7 +49,9 @@ class BridgeWindow(QMainWindow):
         self.closing = False
         self.stopping = False
         self.endpoint = None
-        self.buffer = ""
+        self.buffer = b""
+        self.error_buffer = b""
+        self.file_log = None
         self.mode = ""
         self.forced = False
         self.worker_failed = False
@@ -81,9 +90,17 @@ class BridgeWindow(QMainWindow):
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(1500)
+        self.log.setMinimumHeight(200)
         self.log.hide()
         self.diagnostics = QPushButton("Show details")
-        self.diagnostics.clicked.connect(self.toggle_diagnostics)
+        self.diagnostics.clicked.connect(
+            lambda: self.show_diagnostics(self.log.isHidden())
+        )
+        self.copy_details = QPushButton("Copy details")
+        self.copy_details.clicked.connect(
+            lambda: QApplication.clipboard().setText(self.log.toPlainText())
+        )
+        self.copy_details.hide()
         layout = QVBoxLayout()
         layout.addWidget(QLabel("Microphone"))
         row = QHBoxLayout()
@@ -98,35 +115,38 @@ class BridgeWindow(QMainWindow):
         layout.addLayout(buttons)
         layout.addWidget(self.status)
         layout.addWidget(self.guidance)
-        layout.addWidget(self.diagnostics)
-        layout.addWidget(self.log)
+        details = QHBoxLayout()
+        details.addWidget(self.diagnostics)
+        details.addWidget(self.copy_details)
+        layout.addLayout(details)
+        layout.addWidget(self.log, 1)
         widget = QWidget()
         widget.setLayout(layout)
         self.setCentralWidget(widget)
         self.deadline = QTimer(self)
         self.deadline.setSingleShot(True)
-        self.deadline.timeout.connect(self.force_stop)
-        self.startup_deadline = QTimer(self)
-        self.startup_deadline.setSingleShot(True)
-        self.startup_deadline.timeout.connect(self.startup_timed_out)
+        self.deadline.timeout.connect(self.timed_out)
         self.vbcable_setup_timer = QTimer(self)
         self.vbcable_setup_timer.timeout.connect(self.check_vbcable_setup)
         QTimer.singleShot(0, self.discover)
 
-    def show_diagnostics(self):
-        self.log.show()
-        self.diagnostics.setText("Hide details")
+    def log_message(self, text):
+        if not text.strip():
+            return
+        line = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {text.rstrip()}"
+        self.log.appendPlainText(line)
+        if self.file_log is not None:
+            self.file_log.info(line)
 
-    def toggle_diagnostics(self):
-        if self.log.isHidden():
-            self.show_diagnostics()
-        else:
-            self.log.hide()
-            self.diagnostics.setText("Show details")
+    def show_diagnostics(self, visible=True):
+        self.log.setVisible(visible)
+        self.copy_details.setVisible(visible)
+        self.diagnostics.setText("Hide details" if visible else "Show details")
 
     def spawn(self, mode, arguments):
         self.mode = mode
-        self.buffer = ""
+        self.buffer = b""
+        self.error_buffer = b""
         self.process = QProcess(self)
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
         env = QProcessEnvironment.systemEnvironment()
@@ -144,10 +164,16 @@ class BridgeWindow(QMainWindow):
         self.start.setEnabled(False)
         self.refresh.setEnabled(False)
         self.microphones.clear()
+        self.stopping = False
         self.status.setText("Checking microphones…")
+        self.log_message(self.status.text())
+        if platform.system() == "Windows":
+            self.deadline.start(90000)
         self.spawn("inventory", ["_desktop-inventory"])
 
     def start_bridge(self):
+        if self.process is not None:
+            return
         self.start.setEnabled(False)
         self.refresh.setEnabled(False)
         self.microphones.setEnabled(False)
@@ -160,8 +186,9 @@ class BridgeWindow(QMainWindow):
         if platform.system() == "Windows":
             self.guidance.setText(_guidance("CABLE Output"))
         self.status.setText("Starting microphone…")
+        self.log_message(f"Starting {self.microphones.currentText()}…")
         if platform.system() == "Windows":
-            self.startup_deadline.start(90000)
+            self.deadline.start(90000)
         self.spawn(
             "worker",
             ["_desktop-worker", "--device", str(self.microphones.currentData())],
@@ -193,6 +220,7 @@ class BridgeWindow(QMainWindow):
         try:
             self.vbcable_setup_process = vbcable.launch_setup()
         except (OSError, RuntimeError) as exc:
+            self.log_message(str(exc))
             QMessageBox.warning(self, "VB-CABLE installation", str(exc))
             return
         self.vbcable_setup_timer.start(1000)
@@ -213,7 +241,7 @@ class BridgeWindow(QMainWindow):
         except OSError as exc:
             # An unknown state must not permit a second vendor setup.
             self.vbcable_setup_timer.stop()
-            self.log.appendPlainText(str(exc))
+            self.log_message(str(exc))
             return True
         self.vbcable_setup_process = None
         self.vbcable_setup_timer.stop()
@@ -224,14 +252,16 @@ class BridgeWindow(QMainWindow):
             return
         if vbcable.driver_installed():
             self.driver.setText(
-                "VB-CABLE is registered but its audio endpoints may need a restart. "
-                "Restart Windows, then Refresh."
+                "VB-CABLE is registered. Restart Windows, then click Refresh."
             )
+            self.status.setText("Restart Windows, then click Refresh.")
             self.install_driver.hide()
         else:
             self.driver.setText(
-                "VB-CABLE wasn't installed. Run setup again, or restart Windows "
-                "and click Refresh."
+                "VB-CABLE wasn't installed. Run setup again, or restart Windows and click Refresh."
+            )
+            self.status.setText(
+                "Install VB-CABLE, restart Windows, then click Refresh."
             )
             self.install_driver.setVisible(vbcable.bundled_setup() is not None)
 
@@ -241,94 +271,80 @@ class BridgeWindow(QMainWindow):
         self.stopping = True
         self.stop.setEnabled(False)
         self.status.setText("Stopping microphone…")
+        self.log_message(self.status.text())
         self.process.write(b"stop\n")
         self.process.closeWriteChannel()
         self.deadline.start(10000)
 
-    def force_stop(self):
-        if self.process is not None:
-            self.forced = True
-            self.log.appendPlainText(
-                "The child did not stop within 10 seconds; ending it and recovering owned endpoints."
-            )
-            self.process.kill()
-
-    def startup_timed_out(self):
-        if self.process is None or self.mode != "worker" or self.stopping:
+    def timed_out(self):
+        if self.process is None:
             return
         self.forced = True
-        self.log.appendPlainText(
-            "Windows audio startup did not finish within 90 seconds. "
-            "The child process is being stopped; see the preceding diagnostics "
-            "for the last completed startup stage."
-        )
+        if self.stopping:
+            self.log_message("The audio process did not stop within 10 seconds.")
+        else:
+            stage = (
+                "Microphone discovery" if self.mode == "inventory" else "Audio startup"
+            )
+            self.log_message(f"{stage} did not finish within 90 seconds.")
         self.show_diagnostics()
         self.process.kill()
 
+    def show_inventory(self, microphones, driver_ready):
+        for item in microphones:
+            self.microphones.addItem(item["name"], item["key"])
+        self.driver.setVisible(not driver_ready)
+        self.install_driver.hide()
+        self.start.setEnabled(bool(microphones) and driver_ready)
+        if driver_ready:
+            status = (
+                "Ready to start."
+                if microphones
+                else "No microphones found. Connect one and click Refresh."
+            )
+        elif vbcable.driver_installed():
+            self.log_message("VB-CABLE is registered, but no usable pair was found.")
+            self.driver.setText(
+                "VB-CABLE isn't available as an audio device. "
+                "Restart Windows, check Sound settings, then click Refresh. "
+                '<a href="https://vb-audio.com/Cable/">VB-Audio support</a>.'
+            )
+            status = "Restart Windows, then click Refresh."
+        elif self.vbcable_setup_running():
+            self.driver.setText(
+                "Complete VB-CABLE setup in the VB-Audio window, restart Windows, then click Refresh."
+            )
+            status = "Waiting for VB-CABLE setup."
+        else:
+            self.log_message("VB-CABLE is not installed.")
+            self.driver.setText(
+                "VB-CABLE isn't installed. Install it, restart Windows, then click Refresh. "
+                '<a href="https://www.vb-cable.com">VB-Audio website</a>.'
+            )
+            self.install_driver.setVisible(vbcable.bundled_setup() is not None)
+            status = "Install VB-CABLE, restart Windows, then click Refresh."
+        self.status.setText(status)
+        self.log_message(status)
+
     def read_output(self):
-        self.buffer += bytes(self.process.readAllStandardOutput()).decode(
-            "utf-8", errors="replace"
-        )
-        while "\n" in self.buffer:
-            line, self.buffer = self.buffer.split("\n", 1)
-            self.log.appendPlainText(line.rstrip())
+        data = self.buffer + bytes(self.process.readAllStandardOutput())
+        *lines, self.buffer = data.split(b"\n")
+        for line in lines:
             try:
                 message = json.loads(line)
             except ValueError:
+                self.log_message(line.decode("utf-8", errors="replace"))
                 continue
             if self.mode == "inventory" and "microphones" in message:
-                for item in message["microphones"]:
-                    self.microphones.addItem(item["name"], item["key"])
-                missing_driver = (
-                    platform.system() == "Windows" and not message["driver_ready"]
-                )
-                self.driver.setVisible(missing_driver)
-                self.install_driver.hide()
-                driver_registered = (
-                    vbcable.driver_installed() if missing_driver else False
-                )
-                if missing_driver:
-                    if driver_registered:
-                        self.driver.setText(
-                            "VB-CABLE isn't available as an audio device. "
-                            "Restart Windows, check Sound settings, then click Refresh. "
-                            '<a href="https://vb-audio.com/Cable/">VB-Audio support</a>.'
-                        )
-                    else:
-                        self.driver.setText(
-                            "VB-CABLE isn't installed. Install it, restart Windows, "
-                            "then click Refresh. "
-                            '<a href="https://www.vb-cable.com">VB-Audio website</a>.'
-                        )
-                        running = self.vbcable_setup_running()
-                        if running:
-                            self.driver.setText(
-                                "Complete VB-CABLE setup in the VB-Audio window, "
-                                "restart Windows, then click Refresh."
-                            )
-                        self.install_driver.setVisible(
-                            not running and vbcable.bundled_setup() is not None
-                        )
-                self.start.setEnabled(
-                    bool(message["microphones"]) and message["driver_ready"]
-                )
-                if missing_driver:
-                    self.status.setText(
-                        "Restart Windows, then click Refresh."
-                        if driver_registered
-                        else "Install VB-CABLE, restart Windows, then click Refresh."
-                    )
-                elif not message["microphones"]:
-                    self.status.setText(
-                        "No microphones found. Connect one and click Refresh."
-                    )
-                else:
-                    self.status.setText("Ready to start.")
+                self.show_inventory(message["microphones"], message["driver_ready"])
             elif message.get("event") == "ready" and not self.stopping:
-                self.startup_deadline.stop()
+                self.deadline.stop()
                 if message.get("microphone"):
                     microphone = escape(str(message["microphone"]))
                     self.guidance.setText(_guidance(microphone))
+                    self.log_message(
+                        f"Use {message['microphone']} in your calling app."
+                    )
                 if not self.inference_degraded:
                     self.status.setText("Noise reduction is on.")
             elif message.get("event") == "endpoints":
@@ -345,22 +361,25 @@ class BridgeWindow(QMainWindow):
                 if sequence <= self._health_sequence:
                     continue
                 self._health_sequence = sequence
-                if message.get("state") == "degraded":
-                    if self.inference_degraded:
-                        continue
-                    self.inference_degraded = True
-                    self.status.setText(_AUDIO_WARNING)
-                    self.notify_overload()
-                elif message.get("state") == "healthy":
-                    self.inference_degraded = False
-                    self.status.setText("Noise reduction is on.")
+                self.log_message(
+                    f"Audio processing is {message['state']} "
+                    f"(real-time factor {message['rtf']:.2f})."
+                )
+                degraded = message["state"] == "degraded"
+                if degraded != self.inference_degraded:
+                    self.inference_degraded = degraded
+                    self.status.setText(
+                        _AUDIO_WARNING if degraded else "Noise reduction is on."
+                    )
+                    if degraded:
+                        self.notify_overload()
 
     def read_error(self):
-        diagnostics = bytes(self.process.readAllStandardError()).decode(
-            "utf-8", errors="replace"
-        )
-        if diagnostics:
-            self.log.appendPlainText(diagnostics.rstrip("\n"))
+        # A pipe read can split a Windows device name inside a UTF-8 character.
+        data = self.error_buffer + bytes(self.process.readAllStandardError())
+        *lines, self.error_buffer = data.split(b"\n")
+        for line in lines:
+            self.log_message(line.decode("utf-8", errors="replace"))
 
     def notify_overload(self):
         title = "DPDFNet Mic Bridge"
@@ -430,17 +449,25 @@ class BridgeWindow(QMainWindow):
 
     def process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
-            self.log.appendPlainText(self.process.errorString())
+            self.log_message(self.process.errorString())
             self.finished(2, QProcess.ExitStatus.CrashExit)
 
     def finished(self, code, exit_status):
         self.deadline.stop()
-        self.startup_deadline.stop()
         self.read_output()
         self.read_error()
-        if self.buffer.strip():
-            self.log.appendPlainText(self.buffer.strip())
+        self.log_message(self.buffer.decode("utf-8", errors="replace"))
+        self.log_message(self.error_buffer.decode("utf-8", errors="replace"))
         previous_mode = self.mode
+        if code or exit_status == QProcess.ExitStatus.CrashExit:
+            result = (
+                "crashed" if exit_status == QProcess.ExitStatus.CrashExit else "exited"
+            )
+            self.log_message(
+                f"The {previous_mode} process {result} with code {code} "
+                f"(0x{code & 0xFFFFFFFF:08X})."
+            )
+            code = code or 2
         if previous_mode == "worker":
             self.worker_failed = self.forced or (code != 0 and not self.stopping)
         if previous_mode == "cleanup" and self.worker_failed:
@@ -511,8 +538,36 @@ def desktop_main() -> int:
     app = QApplication.instance() or QApplication([sys.argv[0]])
     try:
         window = BridgeWindow()
-        window.show()
-        return app.exec()
+        with ExitStack() as cleanup:
+            directory = None
+            if sys.platform == "win32" and os.getenv("LOCALAPPDATA"):
+                directory = Path(os.environ["LOCALAPPDATA"]) / "DPDFNet Mic Bridge"
+            elif sys.platform == "linux":
+                state = Path(os.getenv("XDG_STATE_HOME", ""))
+                if not state.is_absolute():
+                    state = Path.home() / ".local/state"
+                directory = state / "dpdfnet-mic-bridge"
+            if directory is not None:
+                try:
+                    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    handler = RotatingFileHandler(
+                        directory / "bridge.log",
+                        maxBytes=512 * 1024,
+                        backupCount=1,
+                        encoding="utf-8",
+                    )
+                except OSError as exc:
+                    window.log_message(f"Could not save the diagnostic log. {exc}")
+                else:
+                    cleanup.callback(handler.close)
+                    messages = queue.SimpleQueue()
+                    listener = QueueListener(messages, handler)
+                    listener.start()
+                    cleanup.callback(listener.stop)
+                    window.file_log = logging.Logger("desktop")
+                    window.file_log.addHandler(QueueHandler(messages))
+            window.show()
+            return app.exec()
     except Exception as exc:
         QMessageBox.critical(None, "DPDFNet Mic Bridge", str(exc))
         return 2

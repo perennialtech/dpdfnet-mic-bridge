@@ -47,7 +47,7 @@ def test_windows_startup_times_out_and_shows_diagnostics(monkeypatch):
         window, "spawn", lambda mode, args: setattr(window, "mode", mode)
     )
     window.start_bridge()
-    assert window.startup_deadline.isActive()
+    assert window.deadline.isActive()
 
     class Process:
         killed = False
@@ -57,12 +57,12 @@ def test_windows_startup_times_out_and_shows_diagnostics(monkeypatch):
 
     process = Process()
     window.process = process
-    window.startup_timed_out()
+    window.timed_out()
     assert process.killed
     assert window.forced
     assert "90 seconds" in window.log.toPlainText()
     assert not window.log.isHidden()
-    window.startup_deadline.stop()
+    window.deadline.stop()
     window.process = None
     window.close()
     app.processEvents()
@@ -403,14 +403,17 @@ def test_diagnostics_button_matches_visibility(monkeypatch):
     monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
     window = BridgeWindow()
     assert window.log.isHidden()
+    assert window.copy_details.isHidden()
     assert window.diagnostics.text() == "Show details"
 
     window.diagnostics.click()
     assert not window.log.isHidden()
+    assert not window.copy_details.isHidden()
     assert window.diagnostics.text() == "Hide details"
 
     window.diagnostics.click()
     assert window.log.isHidden()
+    assert window.copy_details.isHidden()
     assert window.diagnostics.text() == "Show details"
 
     window.show_diagnostics()
@@ -471,8 +474,98 @@ def test_inventory_error_shows_details(monkeypatch):
     )
     assert window.diagnostics.text() == "Hide details"
     assert "device enumeration failed" in window.log.toPlainText()
+    assert "inventory process crashed with code 2" in window.log.toPlainText()
     window.close()
     app.processEvents()
+
+
+def test_copy_details_preserves_split_utf8_and_windows_crash_code(monkeypatch):
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QProcess
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(BridgeWindow, "discover", lambda self: None)
+    window = BridgeWindow()
+    window.mode = "worker"
+    data = "Opening 麦克风\r\nLast message".encode()
+    chunks = iter([data[:9], data[9:]])
+    window.process = SimpleNamespace(
+        readAllStandardOutput=lambda: b"",
+        readAllStandardError=lambda: next(chunks),
+        deleteLater=lambda: None,
+    )
+    window.read_error()
+    window.finished(-1073741819, QProcess.ExitStatus.CrashExit)
+    assert not window.copy_details.isHidden()
+    window.copy_details.click()
+    copied = app.clipboard().text()
+    assert copied == window.log.toPlainText()
+    assert "Opening 麦克风" in copied
+    assert "Last message" in copied
+    assert "0xC0000005" in copied
+    window.close()
+    app.processEvents()
+
+
+@pytest.mark.parametrize("system", ["win32", "linux"])
+def test_log_survives_window_exit_and_rotates(monkeypatch, tmp_path, system):
+    from PySide6.QtCore import QTimer
+
+    from dpdfnet_mic_bridge import desktop
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", system)
+    folder = "DPDFNet Mic Bridge" if system == "win32" else "dpdfnet-mic-bridge"
+    log = tmp_path / folder / "bridge.log"
+    log.parent.mkdir()
+    log.write_bytes(b"x" * (512 * 1024))
+
+    def discover(window):
+        window.log_message("Starting 麦克风…")
+        window.log_message("Audio failed.")
+        window.close()
+
+    monkeypatch.setattr(BridgeWindow, "discover", discover)
+    deadline = QTimer()
+    deadline.setSingleShot(True)
+    deadline.timeout.connect(lambda: app.exit(1))
+    deadline.start(3000)
+    assert desktop.desktop_main() == 0
+    deadline.stop()
+    assert log.with_suffix(".log.1").stat().st_size == 512 * 1024
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert lines[0].endswith("Starting 麦克风…")
+    assert lines[1].endswith("Audio failed.")
+
+
+@pytest.mark.parametrize("state", [None, "", "relative"])
+def test_linux_logs_default_to_private_home_state(monkeypatch, tmp_path, state):
+    from dpdfnet_mic_bridge import desktop
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    if state is None:
+        monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    else:
+        monkeypatch.setenv("XDG_STATE_HOME", state)
+
+    def discover(window):
+        window.log_message("Audio startup")
+        window.close()
+
+    monkeypatch.setattr(BridgeWindow, "discover", discover)
+    assert desktop.desktop_main() == 0
+    app.processEvents()
+    log = tmp_path / ".local/state/dpdfnet-mic-bridge/bridge.log"
+    assert log.read_text(encoding="utf-8").endswith("Audio startup\n")
+    if os.name == "posix":
+        assert log.parent.stat().st_mode & 0o077 == 0
 
 
 def test_missing_vbcable_without_bundled_setup_links_to_vendor(monkeypatch):
