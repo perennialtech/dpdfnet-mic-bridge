@@ -2,7 +2,16 @@
   "repo_id": "perennialtech/dpdfnet-mic-bridge-evals",
   "repo_type": "dataset",
   "visibility": "private",
-  "revision": "24bf535c6a189828e53b5a5be8768d526c8160bf",
+  "revision": "68c05a191f990c0e4da49d997bc0c1cb3158d971",
+  "cold_archive": {
+    "hf_manifest": "COLD_ARCHIVE.json",
+    "drive_account": "alt (google-colab-cli oauth_token:alt)",
+    "drive_folder_path": "hf-cold-archive/dpdfnet-mic-bridge-evals",
+    "drive_folder_id": "1Dv-aAUCu3FN49KfVvCnwen_SqJu4OZ2P",
+    "drive_manifest_file_id": "1KyMiG15SNtwCTBhtllVXFTTGueOWpP6q",
+    "encryption": "gpg symmetric AES256 (passphrase in Infisical prod / HF_COLD_ARCHIVE_GPG_PASSPHRASE)",
+    "notes": "Audio and capture blobs (.zst, .f32, .wav) cold-archived encrypted to Drive (188 paths -> 107 unique blobs); JSON/Markdown summaries remain on HF."
+  },
   "path_in_repo": "runs/linux-portaudio-removal",
   "count": 101,
   "date_utc": "2026-12-12",
